@@ -383,11 +383,14 @@ static void sln_poll(void) {
 	} else if ([action isEqualToString:@"photo"]) {
 		sln_present_photo(request);
 	} else if ([action isEqualToString:@"review"]) {
-		UIWindowScene *scene = sln_root_vc().view.window.windowScene;
-		if (scene != nil) {
+		UIViewController *root = sln_root_vc();
+		UIWindowScene *scene = root != nil ? root.view.window.windowScene : nil;
+		if (scene == nil) {
+			sln_finish(request, @"unavailable", @"");
+		} else {
 			[SKStoreReviewController requestReviewInScene:scene];
+			sln_finish(request, @"ok", @"");
 		}
-		sln_finish(request, @"ok", @"");
 	} else if ([action isEqualToString:@"crash"]) {
 		sln_finish(request, @"ok", @"");
 		@throw [NSException exceptionWithName:@"SewLensTestCrash" reason:@"SewLens test crash" userInfo:nil];

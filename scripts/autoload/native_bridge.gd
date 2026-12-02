@@ -1,4 +1,5 @@
 extends Node
+const AppInfo := preload("res://scripts/core/app_info.gd")
 ## Share sheet, camera / photo library, and analytics on each platform.
 ## Android: the SewLensNative and SewLensAnalytics plugins (addons/sewlens_android).
 ## iOS: ios/native/SewLensNative.m polls for REQUEST_FILE in the user folder.
@@ -10,6 +11,7 @@ signal print_finished(status: String)
 signal save_finished(status: String)
 signal open_finished(status: String)
 signal billing_finished(payload: Dictionary)
+signal review_offered
 
 const REQUEST_FILE := "sewlens_native_request.json"
 const RESULT_FILE := "sewlens_native_result.json"
@@ -36,7 +38,13 @@ var hold_billing_for_test := false
 var export_result_for_test := ""
 ## A billing error, a failed draft, or a purchase in this session.
 var review_blocked := false
+## Times the native store sheet was requested. The enjoying card calls this on Yes.
 var review_requests := 0
+## Times the enjoying card was offered. Once per version, then a 30-day gap.
+var review_offers := 0
+## URLs opened with open_url, including headless runs that do not launch a browser.
+var opened_urls: Array[String] = []
+var _store_review_opened := false
 ## Tests set this to force the Android review rules. Null follows the device.
 var android_for_test = null
 ## A fit-feedback result's print, share, or save must not ask or count.
@@ -117,13 +125,27 @@ func block_review() -> void:
 	review_blocked = true
 
 
-## The store review sheet, with no in-app card in front of it.
-func request_review() -> void:
+## The store review sheet. Returns false when this device cannot show it,
+## so the caller can open the store page instead.
+func request_review() -> bool:
 	review_requests += 1
+	_store_review_opened = false
 	if _android and plugin_method_exists(_android, "requestReview"):
 		_android.requestReview()
-	elif OS.has_feature("ios"):
+		return true
+	if OS.has_feature("ios"):
 		_send_ios_request({"action": "review"})
+		return true
+	return false
+
+
+## The write-review page for this platform. Used when the native sheet cannot show.
+func open_store_review() -> void:
+	if _store_review_opened:
+		return
+	_store_review_opened = true
+	var on_ios := OS.has_feature("ios") or OS.get_name() == "iOS"
+	open_url(AppInfo.store_review_url(on_ios))
 
 
 func _review_on_android() -> bool:
@@ -156,7 +178,8 @@ func note_pattern_export(kind: String, status: String) -> void:
 		return
 	if success and not review_blocked and Profile.may_ask_review():
 		Profile.note_review_asked()
-		request_review()
+		review_offers += 1
+		review_offered.emit()
 
 
 ## Debug builds only. Five taps on the version line call this.
@@ -251,6 +274,11 @@ func open_file(path: String) -> void:
 
 
 func open_url(url: String) -> void:
+	opened_urls.append(url)
+	if opened_urls.size() > 12:
+		opened_urls.pop_front()
+	if DisplayServer.get_name() == "headless":
+		return
 	OS.shell_open(url)
 
 
@@ -536,7 +564,7 @@ func _send_ios_request(request: Dictionary) -> void:
 
 
 func _ios_needs_short_timeout() -> bool:
-	return _ios_action == "products"
+	return _ios_action == "products" or _ios_action == "review"
 
 
 func _ios_boot() -> Dictionary:
@@ -581,6 +609,8 @@ func _poll_ios_result() -> void:
 	elif _ios_action == "review":
 		_poll_timer.stop()
 		_pending_action = ""
+		if status != "ok":
+			open_store_review()
 	else:
 		_poll_timer.stop()
 		var action := _pending_action if _pending_action != "" else "share"
@@ -620,6 +650,7 @@ func _fail_ios_request() -> void:
 		_finish_billing(payload)
 	elif _ios_action == "review":
 		_pending_action = ""
+		open_store_review()
 	else:
 		var action := _pending_action if _pending_action != "" else "share"
 		_finish_export(action, "error")

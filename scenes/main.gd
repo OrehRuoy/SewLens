@@ -19,6 +19,7 @@ const SCREENS := {
 	"patterns": "res://scenes/screens/patterns.tscn",
 }
 const HEADER_HEIGHT := 60.0
+const ReviewCardScript := preload("res://scripts/ui/review_card.gd")
 ## The header title stays two lines tall with Larger text, so long German titles still fit.
 const HEADER_LARGE_FONT := 24
 
@@ -40,6 +41,8 @@ var simulated_insets := Vector4(-1, -1, -1, -1)
 
 
 func _ready() -> void:
+	if not NativeBridge.review_offered.is_connected(_show_review_card):
+		NativeBridge.review_offered.connect(_show_review_card)
 	api = ApiClient.new()
 	add_child(api)
 	_back.pressed.connect(back)
@@ -50,6 +53,21 @@ func _ready() -> void:
 	go("home" if Profile.onboarded else "onboarding", {}, true)
 	if OS.has_feature("android") or OS.get_name() == "Android":
 		Billing.recover_owned(api)
+
+
+func _exit_tree() -> void:
+	if NativeBridge.review_offered.is_connected(_show_review_card):
+		NativeBridge.review_offered.disconnect(_show_review_card)
+
+
+func _show_review_card() -> void:
+	if not is_inside_tree():
+		return
+	if get_node_or_null("ReviewCard") != null or get_node_or_null("FeedbackForm") != null:
+		return
+	var card := ReviewCardScript.new()
+	card.name = "ReviewCard"
+	add_child(card)
 
 
 func _notification(what: int) -> void:

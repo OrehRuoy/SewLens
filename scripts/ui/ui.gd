@@ -263,6 +263,31 @@ static func spacer(height: float) -> Control:
 	return node
 
 
+## Safe area in viewport units: top, right, bottom, left.
+## A parent with simulated_insets (the app shell) wins over the device.
+static func safe_insets(from: Node) -> Vector4:
+	var node := from
+	while node != null:
+		var sim = node.get("simulated_insets")
+		if sim is Vector4 and (sim as Vector4).x >= 0.0:
+			return sim
+		node = node.get_parent()
+	if not OS.has_feature("mobile"):
+		return Vector4.ZERO
+	var window := DisplayServer.window_get_size()
+	var safe := DisplayServer.get_display_safe_area()
+	var viewport_h := 1.0
+	if from is CanvasItem:
+		viewport_h = (from as CanvasItem).get_viewport_rect().size.y
+	var ratio := viewport_h / maxf(1.0, float(window.y))
+	return Vector4(
+		safe.position.y,
+		maxf(0.0, float(window.x - safe.end.x)),
+		maxf(0.0, float(window.y - safe.end.y)),
+		safe.position.x
+	) * ratio
+
+
 static func row(separation: int = 12) -> HBoxContainer:
 	var node := HBoxContainer.new()
 	node.add_theme_constant_override("separation", separation)

@@ -47,6 +47,8 @@ static func prepare_profile() -> void:
 	Profile.load_profile()
 	NativeBridge.review_blocked = false
 	NativeBridge.review_requests = 0
+	NativeBridge.review_offers = 0
+	NativeBridge.opened_urls.clear()
 	NativeBridge.android_for_test = null
 	NativeBridge.export_counts_for_review = true
 	NativeBridge.export_result_for_test = ""

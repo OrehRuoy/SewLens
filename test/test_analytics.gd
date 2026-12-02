@@ -4,6 +4,9 @@ extends GutTest
 
 const Fixture := preload("res://test/support/screen_fixture.gd")
 const MockTransport := preload("res://test/support/mock_transport.gd")
+const AppInfo := preload("res://scripts/core/app_info.gd")
+const FeedbackForm := preload("res://scripts/ui/feedback_form.gd")
+const Overflow := preload("res://test/support/overflow_check.gd")
 
 
 ## A Godot 4 JNISingleton: Java methods are visible only to has_java_method.
@@ -32,6 +35,7 @@ func after_each() -> void:
 	load("res://scripts/screens/settings_screen.gd").ios_for_test = null
 	NativeBridge.android_for_test = null
 	NativeBridge.export_counts_for_review = true
+	FeedbackForm.deliver_for_test = Callable()
 	Fixture.restore_profile()
 
 
@@ -241,51 +245,53 @@ func test_language_switch_rerenders_the_open_screen() -> void:
 
 func test_review_follows_a_successful_export_not_the_pattern_count() -> void:
 	NativeBridge.review_requests = 0
+	NativeBridge.review_offers = 0
 	NativeBridge.review_blocked = false
 	Profile.review_version = ""
 	Profile.review_asked_at = 0
 	Profile.successful_patterns = 0
 	NativeBridge.note_pattern_export("share", "opened")
 	NativeBridge.note_pattern_export("print", "started")
-	assert_eq(NativeBridge.review_requests, 0, "opening a chooser or print dialog does not ask")
+	assert_eq(NativeBridge.review_offers, 0, "opening a chooser or print dialog does not ask")
+	assert_eq(NativeBridge.review_requests, 0, "the card is what asks, not the store sheet")
 	NativeBridge.note_pattern_export("print", "ok")
-	assert_eq(NativeBridge.review_requests, 1, "the free pattern's first print asks")
+	assert_eq(NativeBridge.review_offers, 1, "the free pattern's first print asks")
 	assert_eq(Profile.successful_patterns, 0, "the ask does not depend on the pattern count")
 	NativeBridge.note_pattern_export("share", "ok")
-	assert_eq(NativeBridge.review_requests, 1, "once per app version")
+	assert_eq(NativeBridge.review_offers, 1, "once per app version")
 	NativeBridge.review_blocked = false
 	Profile.review_version = "1.0.19"
 	Profile.review_asked_at = int(Time.get_unix_time_from_system()) - 10 * 86400
 	NativeBridge.note_pattern_export("print", "ok")
-	assert_eq(NativeBridge.review_requests, 1, "30 days have not passed")
+	assert_eq(NativeBridge.review_offers, 1, "30 days have not passed")
 	Profile.review_asked_at = int(Time.get_unix_time_from_system()) - 40 * 86400
 	NativeBridge.note_pattern_export("save", "ok")
-	assert_eq(NativeBridge.review_requests, 2, "a later version can ask after 30 days")
+	assert_eq(NativeBridge.review_offers, 2, "a later version can ask after 30 days")
 	NativeBridge.review_blocked = false
 	Profile.review_version = ""
 	Profile.review_asked_at = 0
 	NativeBridge.note_pattern_export("share", "cancelled")
 	NativeBridge.note_pattern_export("print", "cancelled")
 	NativeBridge.note_pattern_export("save", "cancelled")
-	assert_eq(NativeBridge.review_requests, 2, "a cancel does not ask")
+	assert_eq(NativeBridge.review_offers, 2, "a cancel does not ask")
 	NativeBridge.note_pattern_export("share", "error")
-	assert_eq(NativeBridge.review_requests, 2)
+	assert_eq(NativeBridge.review_offers, 2)
 	assert_true(NativeBridge.review_blocked)
 	NativeBridge.note_pattern_export("print", "ok")
-	assert_eq(NativeBridge.review_requests, 2, "an error blocks the rest of the session")
+	assert_eq(NativeBridge.review_offers, 2, "an error blocks the rest of the session")
 	NativeBridge.review_blocked = false
 	Profile.review_version = ""
 	Profile.review_asked_at = 0
 	Billing._logged_billing_stages = {}
 	Billing._log_billing_error({"stage": "query", "status": "error", "message": "down"})
 	NativeBridge.note_pattern_export("print", "ok")
-	assert_eq(NativeBridge.review_requests, 2, "a billing error blocks the session")
+	assert_eq(NativeBridge.review_offers, 2, "a billing error blocks the session")
 	NativeBridge.review_blocked = false
 	Billing._log_billing_error({"status": "cancelled", "stage": "purchase"})
 	assert_false(NativeBridge.review_blocked, "dismissing the store sheet is not a failure")
 	NativeBridge.block_review()
 	NativeBridge.note_pattern_export("save", "ok")
-	assert_eq(NativeBridge.review_requests, 2, "a purchase or restore blocks the session")
+	assert_eq(NativeBridge.review_offers, 2, "a purchase or restore blocks the session")
 	var main := Fixture.make_main(self)
 	main.session = Fixture.session()
 	main.session.erase("draft")
@@ -301,12 +307,44 @@ func test_review_follows_a_successful_export_not_the_pattern_count() -> void:
 	assert_null(main.find_child("ReviewCard", true, false))
 	assert_eq(Profile.successful_patterns, 2)
 	assert_does_not_have(Fixture.visible_texts(main), "Enjoying SewLens?")
+	Profile.review_version = ""
+	Profile.review_asked_at = 0
+	NativeBridge.review_blocked = false
+	NativeBridge.events.clear()
+	NativeBridge.opened_urls.clear()
+	NativeBridge.note_pattern_export("print", "ok")
+	await _frames(3)
+	var card := main.find_child("ReviewCard", true, false)
+	assert_not_null(card)
+	assert_has(Fixture.visible_texts(main), "Enjoying SewLens?")
+	assert_has(Fixture.visible_texts(main), "Yes")
+	assert_has(Fixture.visible_texts(main), "No")
+	(card.find_child("ReviewSnooze", true, false) as Button).pressed.emit()
+	await _frames(2)
+	assert_null(main.find_child("ReviewCard", true, false))
+	assert_eq(NativeBridge.review_requests, 0, "snooze does not open the store sheet")
+	NativeBridge.note_pattern_export("print", "ok")
+	assert_null(main.find_child("ReviewCard", true, false), "snooze uses up this version")
+	Profile.review_version = ""
+	Profile.review_asked_at = 0
+	NativeBridge.review_blocked = false
+	NativeBridge.note_pattern_export("save", "ok")
+	await _frames(2)
+	card = main.find_child("ReviewCard", true, false)
+	(card.find_child("ReviewYes", true, false) as Button).pressed.emit()
+	await _frames(2)
+	_assert_event("enjoy_yes")
+	_assert_anonymous("enjoy_yes")
+	assert_eq(NativeBridge.review_requests, 1, "Yes asks the native sheet")
+	assert_eq(NativeBridge.opened_urls.back(), AppInfo.ANDROID_REVIEW_URL, "without a native sheet, Yes opens the store")
+	assert_null(main.find_child("ReviewCard", true, false))
 	main.queue_free()
 
 
 func test_android_share_and_print_never_ask() -> void:
 	NativeBridge.android_for_test = true
 	NativeBridge.review_requests = 0
+	NativeBridge.review_offers = 0
 	NativeBridge.review_blocked = false
 	Profile.review_version = ""
 	Profile.review_asked_at = 0
@@ -314,15 +352,17 @@ func test_android_share_and_print_never_ask() -> void:
 	NativeBridge.note_pattern_export("share", "ok")
 	NativeBridge.note_pattern_export("print", "started")
 	NativeBridge.note_pattern_export("print", "ok")
-	assert_eq(NativeBridge.review_requests, 0, "android share and print cannot be confirmed")
+	assert_eq(NativeBridge.review_offers, 0, "android share and print cannot be confirmed")
+	assert_eq(NativeBridge.review_requests, 0)
 	assert_eq(Profile.review_version, "")
 	NativeBridge.note_pattern_export("save", "ok")
-	assert_eq(NativeBridge.review_requests, 1, "a confirmed save still asks")
+	assert_eq(NativeBridge.review_offers, 1, "a confirmed save still asks")
 	NativeBridge.android_for_test = null
 
 
 func test_a_fit_redraft_does_not_count_toward_review() -> void:
 	NativeBridge.review_requests = 0
+	NativeBridge.review_offers = 0
 	NativeBridge.review_blocked = false
 	Profile.review_version = ""
 	Profile.review_asked_at = 0
@@ -339,12 +379,13 @@ func test_a_fit_redraft_does_not_count_toward_review() -> void:
 	NativeBridge.note_pattern_export("print", "ok")
 	NativeBridge.note_pattern_export("share", "ok")
 	NativeBridge.note_pattern_export("save", "ok")
-	assert_eq(NativeBridge.review_requests, 0, "a fit redraft does not ask")
+	assert_eq(NativeBridge.review_offers, 0, "a fit redraft does not ask")
+	assert_eq(NativeBridge.review_requests, 0)
 	assert_eq(Profile.review_version, "")
 	assert_eq(Profile.review_asked_at, 0)
 	NativeBridge.export_counts_for_review = true
 	NativeBridge.note_pattern_export("print", "ok")
-	assert_eq(NativeBridge.review_requests, 1, "the redraft did not use up the ask")
+	assert_eq(NativeBridge.review_offers, 1, "the redraft did not use up the ask")
 	main.queue_free()
 
 
@@ -372,6 +413,16 @@ func test_the_clickety_row_shows_only_on_ios() -> void:
 	var main := Fixture.make_main(self)
 	settings.ios_for_test = false
 	Fixture.open(main, ["settings", {}])
+	var rate := main.find_child("RateButton", true, false) as Button
+	assert_not_null(rate)
+	assert_eq(rate.text, "Rate SewLens")
+	assert_eq(str(rate.get_meta("url")), AppInfo.ANDROID_REVIEW_URL)
+	NativeBridge.events.clear()
+	NativeBridge.opened_urls.clear()
+	rate.pressed.emit()
+	assert_eq(NativeBridge.opened_urls.back(), AppInfo.ANDROID_REVIEW_URL)
+	_assert_event("rate_tap")
+	_assert_anonymous("rate_tap")
 	assert_null(main.find_child("ClicketyButton", true, false))
 	var android_more := main.find_child("MoreAppsButton", true, false) as Button
 	assert_not_null(android_more)
@@ -388,6 +439,8 @@ func test_the_clickety_row_shows_only_on_ios() -> void:
 	var ios_more := main.find_child("MoreAppsButton", true, false) as Button
 	assert_not_null(ios_more)
 	assert_eq(str(ios_more.get_meta("url")), settings.MORE_APPS_IOS)
+	var ios_rate := main.find_child("RateButton", true, false) as Button
+	assert_eq(str(ios_rate.get_meta("url")), AppInfo.IOS_REVIEW_URL)
 	assert_has(Fixture.visible_texts(main), "Also by me")
 	settings.ios_for_test = null
 	main.go("settings", {}, true)
@@ -542,6 +595,110 @@ func test_licenses_keep_the_english_mit_notice() -> void:
 	main.queue_free()
 
 
+func test_feedback_sends_the_note_and_nothing_personal() -> void:
+	assert_eq(AppInfo.WEB3FORMS_URL, "https://api.web3forms.com/submit")
+	assert_eq(AppInfo.WEB3FORMS_ACCESS_KEY.length(), 36)
+	assert_eq(AppInfo.IOS_REVIEW_URL, "https://apps.apple.com/app/id6830324321?action=write-review")
+	assert_eq(AppInfo.ANDROID_REVIEW_URL, "https://play.google.com/store/apps/details?id=com.sewlens.app")
+	var bare: Dictionary = FeedbackForm.make_payload("The hem is long", "  ")
+	assert_false(bare.has("email"))
+	assert_eq(bare["message"], "The hem is long")
+	assert_eq(bare["app_name"], "SewLens")
+	assert_eq(bare["app_version"], AppInfo.app_version())
+	assert_eq(bare["platform"], NativeBridge.analytics_platform())
+	assert_false(bare.has("measurements"))
+	var with_email: Dictionary = FeedbackForm.make_payload("Hello", "a@b.co")
+	assert_eq(with_email["email"], "a@b.co")
+	Profile.review_version = ""
+	Profile.review_asked_at = 0
+	NativeBridge.review_blocked = false
+	NativeBridge.events.clear()
+	var main := Fixture.make_main(self)
+	NativeBridge.note_pattern_export("print", "ok")
+	await _frames(2)
+	var card := main.find_child("ReviewCard", true, false)
+	(card.find_child("ReviewNo", true, false) as Button).pressed.emit()
+	await _frames(2)
+	_assert_event("enjoy_no")
+	_assert_anonymous("enjoy_no")
+	var form := main.find_child("FeedbackForm", true, false)
+	assert_not_null(form)
+	assert_null(main.find_child("ReviewCard", true, false))
+	var send := form.find_child("SendButton", true, false) as Button
+	assert_true(send.disabled)
+	var note := form.find_child("FeedbackMessage", true, false) as TextEdit
+	note.text = "   "
+	note.text_changed.emit()
+	assert_true(send.disabled)
+	note.text = "The sleeve is tight"
+	note.text_changed.emit()
+	assert_false(send.disabled)
+	var sent: Array = [{}]
+	FeedbackForm.deliver_for_test = func(payload: Dictionary) -> void:
+		sent[0] = payload
+	send.pressed.emit()
+	assert_eq((form.find_child("FeedbackStatus", true, false) as Label).text, "Sending...")
+	assert_true((form.find_child("FeedbackSpinner", true, false) as CanvasItem).visible)
+	assert_true(send.disabled)
+	assert_eq(sent[0]["message"], "The sleeve is tight")
+	assert_false(sent[0].has("email"))
+	assert_false(sent[0].has("measurements"))
+	form._on_result(HTTPRequest.RESULT_CANT_CONNECT, 0, PackedStringArray(), PackedByteArray())
+	assert_eq((form.find_child("FeedbackStatus", true, false) as Label).text, "That did not send. Please try again.")
+	assert_eq(send.text, "Try again")
+	assert_false(send.disabled)
+	form._on_result(HTTPRequest.RESULT_SUCCESS, 200, PackedStringArray(), "{\"success\": true}".to_utf8_buffer())
+	assert_eq((form.find_child("FeedbackTitle", true, false) as Label).text, "Thanks. Your note was sent.")
+	assert_false(note.visible)
+	assert_eq((form.find_child("CancelButton", true, false) as Button).text, "OK")
+	main.queue_free()
+
+
+func test_review_card_fits_long_languages() -> void:
+	for locale in ["de", "fr"]:
+		for expanded in [false, true]:
+			Fixture.use_locale(locale)
+			Fixture.set_expanded(expanded)
+			Profile.large_text = expanded
+			Profile.review_version = ""
+			Profile.review_asked_at = 0
+			NativeBridge.review_blocked = false
+			var main := Fixture.make_main(self)
+			main.simulate_insets(Vector4(59, 0, 34, 0))
+			NativeBridge.note_pattern_export("print", "ok")
+			await _frames(4)
+			var card := main.find_child("ReviewCard", true, false)
+			assert_not_null(card, locale)
+			var where := "%s %s" % [locale, "130%" if expanded else "plain"]
+			assert_eq(Overflow.find(card, Fixture.screen_rect()), [], where)
+			(card.find_child("ReviewNo", true, false) as Button).pressed.emit()
+			await _frames(4)
+			var form := main.find_child("FeedbackForm", true, false)
+			assert_eq(Overflow.find(form, Fixture.screen_rect()), [], "%s form" % where)
+			main.queue_free()
+			await get_tree().process_frame
+	Fixture.use_locale("")
+	Fixture.set_expanded(false)
+	Profile.large_text = false
+
+
+func test_the_store_export_keeps_the_android_plugin_and_review_bridge() -> void:
+	var cfg := FileAccess.get_file_as_string("res://export_presets.cfg")
+	assert_eq(cfg.count("plugins/SewLensAndroid=true"), 2)
+	var plugin := FileAccess.get_file_as_string("res://addons/sewlens_android/export_plugin.gd")
+	assert_true(plugin.contains("sewlens_android/sewlens_android.aar"))
+	var aar := FileAccess.open("res://addons/sewlens_android/sewlens_android.aar", FileAccess.READ)
+	assert_not_null(aar)
+	assert_gt(aar.get_length(), 1000)
+	aar.close()
+	var workflow := FileAccess.get_file_as_string("res://.github/workflows/ios-testflight.yml")
+	assert_true(workflow.contains("inject_native_source.py"))
+	assert_true(workflow.contains("SewLensNative.m in Sources"))
+	var native := FileAccess.get_file_as_string("res://ios/native/SewLensNative.m")
+	assert_true(native.contains("@\"review\""))
+	assert_true(native.contains("requestReviewInScene"))
+
+
 func _event_count(event_name: String) -> int:
 	var count := 0
 	for event in NativeBridge.events:
@@ -566,6 +723,16 @@ func _assert_event(event_name: String, expected: Dictionary = {}) -> void:
 		for key in expected:
 			assert_eq(params.get(key), expected[key])
 	assert_true(found, event_name)
+
+
+func _assert_anonymous(event_name: String) -> void:
+	for event in NativeBridge.events:
+		if str(event.get("name", "")) != event_name:
+			continue
+		var params: Dictionary = event.get("params", {})
+		assert_eq(params.keys(), ["locale"])
+		for banned in ["email", "message", "measurements", "photo", "path"]:
+			assert_false(params.has(banned), banned)
 
 
 func _frames(count: int) -> void:

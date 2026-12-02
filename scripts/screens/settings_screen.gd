@@ -1,4 +1,5 @@
 extends Screen
+const AppInfo := preload("res://scripts/core/app_info.gd")
 ## Language, text size, units and paper overrides, purchases, the intro,
 ## licenses, legal links and the privacy summary, in grouped sections.
 
@@ -94,6 +95,10 @@ func _render() -> void:
 
 	page.add_child(_gap())
 	page.add_child(UI.section(tr("section_about")))
+	var rate := UI.list_row(tr("btn_rate"), "star", "")
+	rate.name = "RateButton"
+	rate.set_meta("url", AppInfo.store_review_url(_on_ios()))
+	rate.pressed.connect(_on_rate)
 	var intro := UI.list_row(tr("btn_show_intro"), "replay")
 	intro.name = "IntroButton"
 	intro.pressed.connect(func() -> void: router.go("onboarding", {}, true))
@@ -106,7 +111,7 @@ func _render() -> void:
 	var terms := UI.list_row(tr("link_terms"), "doc", "")
 	terms.name = "TermsButton"
 	terms.pressed.connect(func() -> void: NativeBridge.open_url(UI.TERMS_URL))
-	page.add_child(UI.group([intro, licenses, privacy, terms]))
+	page.add_child(UI.group([rate, intro, licenses, privacy, terms]))
 	var engine := UI.caption(tr("about_pattern_engine"))
 	engine.name = "PatternEngineCredit"
 	page.add_child(engine)
@@ -154,6 +159,11 @@ func _render() -> void:
 func _withdraw_consent() -> void:
 	Profile.withdraw_photo_consent()
 	_render()
+
+
+func _on_rate() -> void:
+	NativeBridge.log_event("rate_tap", {})
+	NativeBridge.open_url(AppInfo.store_review_url(_on_ios()))
 
 
 func _on_ios() -> bool:

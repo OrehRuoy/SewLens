@@ -224,6 +224,8 @@ def self_test() -> int:
             "swift reference": f"path = {SWIFT_PATH}; sourceTree = SOURCE_ROOT;" in text,
             "swift in Sources": f"{SWIFT_BUILD_ID} /* {SWIFT_NAME} in Sources */," in text,
             "store boot is called": "sewlens_store_boot();" in (root / RELATIVE_PATH).read_text(encoding="utf-8"),
+            "review action": '@"review"' in (root / RELATIVE_PATH).read_text(encoding="utf-8")
+            and "requestReviewInScene" in (root / RELATIVE_PATH).read_text(encoding="utf-8"),
             "store poll is called": "sewlens_store_poll();" in (root / RELATIVE_PATH).read_text(encoding="utf-8"),
             "swift exports boot": '@_cdecl("sewlens_store_boot")' in (root / SWIFT_PATH).read_text(encoding="utf-8"),
             "swift keeps the product task": "private static var active: Task<Void, Never>?" in (root / SWIFT_PATH).read_text(encoding="utf-8"),
