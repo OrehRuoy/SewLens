@@ -14,9 +14,12 @@ func shows_back() -> bool:
 	return true
 
 
-func enter(_params: Dictionary) -> void:
-	NativeBridge.log_event("paywall_shown", {})
-	NativeBridge.log_event("shop_opened", {})
+func enter(params: Dictionary) -> void:
+	var source := str(params.get("source", ""))
+	NativeBridge.log_event("paywall_shown", {"source": source})
+	NativeBridge.log_event("shop_opened", {"source": source})
+	if source == "post_free":
+		NativeBridge.log_event("out_of_patterns_shown", {"surface": "post_free"})
 	var page := build_page()
 	var mark := TextureRect.new()
 	mark.texture = MARK
@@ -259,12 +262,16 @@ func _buy(product_id: String) -> void:
 
 
 func _restore() -> void:
+	NativeBridge.log_event("restore_tapped", {})
 	var result: Dictionary = await Billing.restore(router.api)
 	if result.get("empty", false):
+		NativeBridge.log_event("restore_result", {"result": "empty"})
 		_note("pay_nothing")
 	elif result.get("ok", false):
+		NativeBridge.log_event("restore_result", {"result": "restored"})
 		_done("pay_restored" if Billing.unlimited or Billing.credits > 0 else "pay_revoked")
 	else:
+		NativeBridge.log_event("restore_result", {"result": "failed"})
 		_fail(result)
 
 

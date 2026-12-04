@@ -18,6 +18,8 @@ var _patterns: Button
 var _limit_card: Control
 var _result_box: VBoxContainer
 var _busy := false
+## True only while a finished pattern is on screen. Fit redrafts clear this until they finish.
+var _finished := false
 
 
 func title_key() -> String:
@@ -61,8 +63,9 @@ func enter(params: Dictionary) -> void:
 	_patterns.name = "PatternsButton"
 	_patterns.visible = false
 	_patterns.pressed.connect(func() -> void:
+		NativeBridge.log_event("buy_more_tapped", {"surface": "draft_limit"})
 		session().awaiting_purchase = true
-		router.go("paywall")
+		router.go("paywall", {"source": "draft_limit"})
 	)
 	limit.add_child(_patterns)
 	_limit_card = UI.card_panel(limit)
@@ -78,9 +81,34 @@ func enter(params: Dictionary) -> void:
 		_start()
 
 
+## The first time someone leaves the free pattern, open the purchase screen once.
+## Drafting, share, print, save, a review card, and a fit redraft do not call this.
+func offer_purchase_prompt() -> bool:
+	if _busy or not _finished:
+		return false
+	if session().get("awaiting_purchase", false):
+		return false
+	if router.find_child("ReviewCard", true, false) != null or router.find_child("FeedbackForm", true, false) != null:
+		return false
+	if not Profile.should_prompt_purchase():
+		return false
+	Profile.purchase_prompt_shown = true
+	Profile.save()
+	router.go("home", {}, true)
+	router.go("paywall", {"source": "post_free"})
+	return true
+
+
+func _leave_finished() -> void:
+	if offer_purchase_prompt():
+		return
+	router.go("home", {}, true)
+
+
 func _start() -> void:
 	if _busy:
 		return
+	_finished = false
 	var design := str(session().get("design", ""))
 	var values := {}
 	for key in DesignCatalog.required_measurements(design):
@@ -106,6 +134,8 @@ func _start() -> void:
 		_retry.visible = not limited
 		_patterns.visible = limited
 		_limit_card.visible = limited
+		if limited:
+			NativeBridge.log_event("out_of_patterns_shown", {"surface": "draft_limit"})
 		return
 	NativeBridge.log_event("pattern_drafted", {"design": str(result.get("design", design))})
 	var was_adjustment := bool(session().get("fit_adjustment", false))
@@ -118,10 +148,11 @@ func _start() -> void:
 	session().erase("fit_adjustment")
 	_show_result(result)
 	if not was_adjustment:
-		Profile.note_successful_pattern()
+		Profile.note_successful_pattern(str(result.get("design", design)))
 
 
 func _show_result(result: Dictionary) -> void:
+	_finished = true
 	_status.visible = false
 	for child in _result_box.get_children():
 		child.queue_free()
@@ -181,7 +212,7 @@ func _show_result(result: Dictionary) -> void:
 	fit.pressed.connect(func() -> void: router.go("fit"))
 	var again := UI.list_row(tr("btn_new_pattern"), "plus")
 	again.name = "NewPatternButton"
-	again.pressed.connect(func() -> void: router.go("home", {}, true))
+	again.pressed.connect(_leave_finished)
 	_result_box.add_child(UI.group([steps, fit, again]))
 
 

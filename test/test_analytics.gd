@@ -22,6 +22,8 @@ func before_each() -> void:
 	NativeBridge.events.clear()
 	Billing._logged_billing_stages = {}
 	Fixture.prepare_profile()
+	Billing.credits = 0
+	Billing.unlimited = false
 	Profile.successful_patterns = 0
 	Profile.set_language("")
 	Profile.set_large_text(false)
@@ -88,8 +90,8 @@ func test_a_purchase_event_includes_the_product() -> void:
 	transport.queue_result({"patternCount": 1, "credits": 1, "unlimited": false})
 	var result: Dictionary = await Billing.buy("orehruoy.sewlens.credit", api)
 	assert_true(result.ok)
-	_assert_event("purchase_granted", {"product": "orehruoy.sewlens.credit"})
-	_assert_event("purchase", {"product": "orehruoy.sewlens.credit"})
+	_assert_event("purchase_granted", {"product": "orehruoy.sewlens.credit", "product_id": "orehruoy.sewlens.credit"})
+	_assert_event("purchase", {"product": "orehruoy.sewlens.credit", "product_id": "orehruoy.sewlens.credit"})
 	NativeBridge.review_blocked = false
 	NativeBridge.review_requests = 0
 	Profile.review_version = ""
@@ -97,7 +99,7 @@ func test_a_purchase_event_includes_the_product() -> void:
 	transport.queue_error("INVALID_ARGUMENT", "Play verification is not configured", 400)
 	var failed: Dictionary = await Billing.buy("orehruoy.sewlens.credit", api)
 	assert_false(failed.ok)
-	_assert_event("purchase_grant_failed", {"product": "orehruoy.sewlens.credit", "error": "Play verification is not configured"})
+	_assert_event("purchase_grant_failed", {"product": "orehruoy.sewlens.credit", "product_id": "orehruoy.sewlens.credit", "error": "Play verification is not configured"})
 	assert_true(NativeBridge.review_blocked, "a failed verify blocks review for the session")
 	NativeBridge.note_pattern_export("save", "ok")
 	assert_eq(NativeBridge.review_requests, 0)
@@ -375,6 +377,8 @@ func test_a_fit_redraft_does_not_count_toward_review() -> void:
 	main.go("draft", {"autostart": true}, true)
 	await _frames(6)
 	assert_eq(Profile.successful_patterns, 0)
+	_assert_no_event("free_pattern_used")
+	_assert_no_event("credit_pattern_spent")
 	assert_false(NativeBridge.export_counts_for_review)
 	NativeBridge.note_pattern_export("print", "ok")
 	NativeBridge.note_pattern_export("share", "ok")
@@ -522,7 +526,7 @@ func test_pdf_actions_log_only_the_platform() -> void:
 		assert_eq(params.keys(), ["platform", "locale"])
 
 
-func test_buy_tapped_names_the_product_and_a_cancel_stays_empty() -> void:
+func test_buy_tapped_and_cancel_carry_product_id() -> void:
 	var store := _Store.new()
 	store.load_result = {"ok": true, "prices": {"orehruoy.sewlens.credit": "$2.99", "orehruoy.sewlens.unlimited": "$24.99"}}
 	store.purchase_result = {"ok": false, "error": "cancelled", "status": "cancelled"}
@@ -537,13 +541,15 @@ func test_buy_tapped_names_the_product_and_a_cancel_stays_empty() -> void:
 	buy.pressed.emit()
 	await _frames(3)
 	_assert_event("buy_tapped", {"product_id": "orehruoy.sewlens.credit"})
-	_assert_event("purchase_canceled")
+	_assert_event("purchase_canceled", {"product_id": "orehruoy.sewlens.credit"})
+	assert_eq(_event_count("purchase_failed"), 0)
 	for event in NativeBridge.events:
 		if str(event.get("name", "")) != "buy_tapped" and str(event.get("name", "")) != "purchase_canceled":
 			continue
 		var params: Dictionary = event.get("params", {})
 		assert_false(params.has("receipt"))
 		assert_false(params.has("transactionId"))
+		assert_false(params.has("price"))
 	main.queue_free()
 	Billing.prices = {}
 	Billing.price_state = "idle"
@@ -699,12 +705,174 @@ func test_the_store_export_keeps_the_android_plugin_and_review_bridge() -> void:
 	assert_true(native.contains("requestReviewInScene"))
 
 
+func test_free_pattern_and_spent_credit_are_logged() -> void:
+	var main := Fixture.make_main(self)
+	main.session = Fixture.session()
+	main.session.erase("draft")
+	main.api.transport.queue_result({"design": "aaron", "paper": "a4", "svg": "", "labels": {"pieces": []}, "yardage": []})
+	main.go("draft", {"autostart": true}, true)
+	await _frames(6)
+	assert_eq(Profile.successful_patterns, 1)
+	assert_eq(main.current().name, "draft")
+	_assert_event("free_pattern_used", {"design": "aaron"})
+	assert_eq(_event_count("free_pattern_used"), 1)
+	assert_eq(_event_count("credit_pattern_spent"), 0)
+	Profile.remember_entitlement(3, false)
+	Billing.credits = 3
+	main.session.erase("draft")
+	main.api.transport.queue_result({"design": "aaron", "paper": "a4", "svg": "", "labels": {"pieces": []}, "yardage": []})
+	main.go("draft", {"autostart": true}, true)
+	await _frames(6)
+	assert_eq(Profile.successful_patterns, 2)
+	assert_eq(_event_count("free_pattern_used"), 1)
+	_assert_event("credit_pattern_spent", {"patterns_left": 2})
+	main.queue_free()
+
+
+func test_paywall_source_and_out_of_patterns_events() -> void:
+	var main := Fixture.make_main(self)
+	Profile.successful_patterns = 1
+	NativeBridge.events.clear()
+	Fixture.open(main, ["home", {}])
+	_assert_event("out_of_patterns_shown", {"surface": "home"})
+	(main.find_child("SeeOptionsButton", true, false) as Button).pressed.emit()
+	_assert_event("buy_more_tapped", {"surface": "home"})
+	_assert_event("paywall_shown", {"source": "home"})
+	_assert_event("shop_opened", {"source": "home"})
+	NativeBridge.events.clear()
+	Fixture.open(main, ["settings", {}])
+	(main.find_child("PatternsButton", true, false) as Button).pressed.emit()
+	_assert_event("paywall_shown", {"source": "settings"})
+	_assert_event("shop_opened", {"source": "settings"})
+	assert_eq(_event_count("buy_more_tapped"), 0)
+	NativeBridge.events.clear()
+	main.session = Fixture.session()
+	main.session.erase("draft")
+	main.api.transport.queue_error("RESOURCE_EXHAUSTED", "free pattern already used", 429)
+	main.go("draft", {"autostart": true}, true)
+	await _frames(6)
+	_assert_event("out_of_patterns_shown", {"surface": "draft_limit"})
+	(main.find_child("PatternsButton", true, false) as Button).pressed.emit()
+	_assert_event("buy_more_tapped", {"surface": "draft_limit"})
+	_assert_event("paywall_shown", {"source": "draft_limit"})
+	_assert_event("shop_opened", {"source": "draft_limit"})
+	assert_true(bool(main.session.get("awaiting_purchase", false)))
+	Profile.purchase_prompt_shown = false
+	Profile.successful_patterns = 1
+	Profile.known_credits = 0
+	Profile.known_unlimited = false
+	Billing.credits = 0
+	Billing.unlimited = false
+	Fixture.open(main, ["home", {}])
+	main.session = Fixture.session()
+	main.session.draft = Fixture.session().draft
+	NativeBridge.events.clear()
+	main.go("draft", {"autostart": false})
+	main.back()
+	_assert_event("paywall_shown", {"source": "post_free"})
+	_assert_event("shop_opened", {"source": "post_free"})
+	var saw_post_free := false
+	for event in NativeBridge.events:
+		if str(event.get("name", "")) != "out_of_patterns_shown":
+			continue
+		if str(event.get("params", {}).get("surface", "")) == "post_free":
+			saw_post_free = true
+	assert_true(saw_post_free, "post_free out_of_patterns_shown")
+	assert_true(Profile.purchase_prompt_shown)
+	main.queue_free()
+
+
+func test_purchase_failures_carry_product_id_and_are_not_deduped() -> void:
+	var store := _Store.new()
+	Billing.store = store
+	Billing._logged_billing_stages = {}
+	var api := ApiClient.new()
+	var transport := MockTransport.new()
+	api.transport = transport
+	api.install_path = "user://test_analytics_failed"
+	add_child_autofree(api)
+	store.purchase_result = {"ok": false, "status": "error"}
+	var pending: Dictionary = await Billing.buy(Billing.CREDIT, api)
+	assert_false(pending.ok)
+	var again: Dictionary = await Billing.buy(Billing.CREDIT, api)
+	assert_false(again.ok)
+	assert_eq(_event_count("purchase_failed"), 2)
+	assert_eq(_event_count("billing_error"), 1)
+	_assert_event("purchase_failed", {"product_id": Billing.CREDIT, "stage": "purchase", "response_code": "error"})
+	NativeBridge.events.clear()
+	Billing._logged_billing_stages = {}
+	store.purchase_result = {"ok": false, "status": "timeout", "stage": "timeout", "responseCode": "timeout"}
+	await Billing.buy(Billing.UNLIMITED, api)
+	_assert_event("purchase_failed", {"product_id": Billing.UNLIMITED, "stage": "timeout", "response_code": "timeout"})
+	NativeBridge.events.clear()
+	store.purchase_result = {"ok": false, "status": "unavailable", "stage": "connected", "responseCode": 3}
+	await Billing.buy(Billing.CREDIT, api)
+	_assert_event("purchase_failed", {"product_id": Billing.CREDIT, "stage": "connected", "response_code": "3"})
+	NativeBridge.events.clear()
+	store.purchase_result = {"ok": false, "status": "error", "stage": "purchase", "responseCode": "6", "responseName": "ERROR"}
+	await Billing.buy(Billing.CREDIT, api)
+	_assert_event("purchase_failed", {"product_id": Billing.CREDIT, "stage": "purchase", "response_code": "6"})
+	assert_eq(_event_count("purchase_failed"), 1)
+	NativeBridge.events.clear()
+	store.purchase_result = {"ok": false, "status": "cancelled", "error": "cancelled", "responseName": "USER_CANCELED"}
+	await Billing.buy(Billing.CREDIT, api)
+	_assert_event("purchase_canceled", {"product_id": Billing.CREDIT})
+	assert_eq(_event_count("purchase_failed"), 0)
+	Billing.store = Billing.get_node_or_null("NativeStore")
+
+
+func test_restore_result_is_restored_empty_or_failed() -> void:
+	var store := _Store.new()
+	store.load_result = {"ok": true, "prices": {"orehruoy.sewlens.credit": "$2.99", "orehruoy.sewlens.unlimited": "$24.99"}}
+	Billing.store = store
+	Billing.prices = {}
+	Billing.price_state = "idle"
+	var main := Fixture.make_main(self)
+	Fixture.open(main, ["paywall", {}])
+	await _frames(3)
+	NativeBridge.events.clear()
+	(main.find_child("RestoreButton", true, false) as Button).pressed.emit()
+	await _frames(4)
+	_assert_event("restore_tapped")
+	_assert_event("restore_result", {"result": "empty"})
+	assert_lt(_event_at("restore_tapped"), _event_at("restore_result"))
+	NativeBridge.events.clear()
+	store.restore_result = {"ok": false, "error": "unavailable", "status": "error"}
+	(main.find_child("RestoreButton", true, false) as Button).pressed.emit()
+	await _frames(4)
+	_assert_event("restore_result", {"result": "failed"})
+	NativeBridge.events.clear()
+	store.restore_result = {"ok": true, "receipts": [{
+		"platform": "ios",
+		"productId": Billing.CREDIT,
+		"transactionId": "tx-restore",
+		"signedTransaction": "signed",
+	}]}
+	main.api.transport.queue_result({"patternCount": 1, "credits": 1, "unlimited": false})
+	(main.find_child("RestoreButton", true, false) as Button).pressed.emit()
+	await _frames(6)
+	_assert_event("restore_result", {"result": "restored"})
+	_assert_event("purchase_granted", {"product": Billing.CREDIT, "product_id": Billing.CREDIT})
+	_assert_event("purchase", {"product": Billing.CREDIT, "product_id": Billing.CREDIT})
+	main.queue_free()
+	Billing.prices = {}
+	Billing.price_state = "idle"
+	Billing.store = Billing.get_node_or_null("NativeStore")
+
+
 func _event_count(event_name: String) -> int:
 	var count := 0
 	for event in NativeBridge.events:
 		if str(event.get("name", "")) == event_name:
 			count += 1
 	return count
+
+
+func _event_at(event_name: String) -> int:
+	for index in NativeBridge.events.size():
+		if str(NativeBridge.events[index].get("name", "")) == event_name:
+			return index
+	return -1
 
 
 func _assert_no_event(event_name: String) -> void:
@@ -744,6 +912,7 @@ class _Store:
 	extends RefCounted
 	var purchase_result := {"ok": false}
 	var load_result: Dictionary = {}
+	var restore_result := {"ok": true, "receipts": []}
 	func load_prices() -> Dictionary:
 		if not load_result.is_empty():
 			return load_result
@@ -751,6 +920,6 @@ class _Store:
 	func purchase(_product_id: String) -> Dictionary:
 		return purchase_result
 	func restore() -> Dictionary:
-		return {"ok": true, "receipts": []}
+		return restore_result
 	func finish(_transaction_id: String) -> void:
 		pass

@@ -91,6 +91,10 @@ func screen_names() -> Array:
 func go(screen_name: String, params: Dictionary = {}, reset: bool = false) -> Screen:
 	if reset:
 		for screen in _stack:
+			# Drop the name now. queue_free keeps the node until the end of the frame,
+			# and the next screen would be renamed off "home" or "paywall".
+			if is_instance_valid(screen) and screen.get_parent():
+				screen.get_parent().remove_child(screen)
 			screen.queue_free()
 		_stack.clear()
 	elif current():
@@ -116,6 +120,9 @@ func replace(screen_name: String, params: Dictionary = {}) -> Screen:
 
 func back() -> void:
 	if _stack.size() <= 1:
+		return
+	var leaving := current()
+	if leaving.has_method("offer_purchase_prompt") and leaving.offer_purchase_prompt():
 		return
 	var top: Screen = _stack.pop_back()
 	top.queue_free()

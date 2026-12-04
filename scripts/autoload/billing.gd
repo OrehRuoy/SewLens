@@ -96,8 +96,16 @@ func recover_owned(api: ApiClient) -> void:
 func buy(product_id: String, api: ApiClient) -> Dictionary:
 	var receipt: Dictionary = await store.purchase(product_id)
 	if not receipt.get("ok", false):
+		# purchase_canceled and purchase_grant_failed are logged only after the store
+		# sheet or the server returns, so killing the app or leaving the sheet open
+		# fires nothing. A pending Play purchase (SewLensBilling.onPurchasesUpdated
+		# falls through to status "error") used to fire neither, only a billing_error
+		# de-duplicated per stage per launch. purchase_failed records every non-cancel
+		# store failure (pending, error, timeout, launch), and is not de-duplicated.
 		if is_user_cancelled(receipt):
-			NativeBridge.log_event("purchase_canceled", {})
+			NativeBridge.log_event("purchase_canceled", {"product_id": product_id})
+		else:
+			NativeBridge.log_event("purchase_failed", purchase_failure_params(product_id, receipt))
 		_log_billing_error(receipt)
 		return receipt
 	return await _verify(api, receipt)
@@ -127,26 +135,28 @@ func redeem(code: String, api: ApiClient) -> Dictionary:
 	if result.get("ok", false):
 		_remember(result)
 		NativeBridge.block_review()
-		NativeBridge.log_event("purchase", {"product": "promo"})
+		NativeBridge.log_event("purchase", {"product": "promo", "product_id": "promo"})
 	return result
 
 
 func _verify(api: ApiClient, receipt: Dictionary) -> Dictionary:
 	var result: Dictionary = await api.verify_purchase(receipt)
 	var product := str(receipt.get("productId", ""))
+	var named := {"product": product, "product_id": product}
 	if result.get("ok", false):
 		_remember(result)
 		NativeBridge.block_review()
-		NativeBridge.log_event("purchase_granted", {"product": product})
+		NativeBridge.log_event("purchase_granted", named)
 		if not bool(receipt.get("revoked", false)):
-			NativeBridge.log_event("purchase", {"product": product})
+			NativeBridge.log_event("purchase", named)
 		var transaction := str(receipt.get("transactionId", ""))
 		if transaction != "" and store != null:
 			store.finish(transaction)
 	else:
 		NativeBridge.block_review()
 		var reason := str(result.get("message", result.get("error", "verify")))
-		NativeBridge.log_event("purchase_grant_failed", {"product": product, "error": reason.substr(0, 100)})
+		named["error"] = reason.substr(0, 100)
+		NativeBridge.log_event("purchase_grant_failed", named)
 	return result
 
 
@@ -174,6 +184,21 @@ func diagnostic_line(loaded: Dictionary) -> String:
 	if str(loaded.get("bundleId", "")) != "":
 		parts.append("bundle: " + str(loaded.get("bundleId", "")))
 	return " · ".join(parts)
+
+
+## stage defaults to the purchase call. A pending Play result is only {"status":"error"}.
+static func purchase_failure_params(product_id: String, receipt: Dictionary) -> Dictionary:
+	var stage := str(receipt.get("stage", "")).strip_edges()
+	if stage == "":
+		stage = "purchase"
+	var code = receipt.get("responseCode", "")
+	if str(code) == "":
+		code = receipt.get("error", receipt.get("status", "error"))
+	return {
+		"product_id": product_id,
+		"stage": stage,
+		"response_code": str(code),
+	}
 
 
 ## A dismissed purchase sheet is not a billing failure.

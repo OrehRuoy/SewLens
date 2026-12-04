@@ -80,7 +80,7 @@ func _render() -> void:
 	page.add_child(UI.section(tr("section_purchases")))
 	var patterns := UI.list_row(tr("btn_get_unlimited"), "star")
 	patterns.name = "PatternsButton"
-	patterns.pressed.connect(func() -> void: router.go("paywall"))
+	patterns.pressed.connect(func() -> void: router.go("paywall", {"source": "settings"}))
 	var purchase_rows: Array = [patterns]
 	var status := _entitlement_text()
 	if status != "":

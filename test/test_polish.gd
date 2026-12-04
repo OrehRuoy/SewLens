@@ -3,6 +3,7 @@ extends GutTest
 ## shows a placeholder until the store price arrives, and offers a retry when it fails.
 
 const Fixture := preload("res://test/support/screen_fixture.gd")
+const Overflow := preload("res://test/support/overflow_check.gd")
 
 
 class PriceStore:
@@ -49,6 +50,8 @@ func after_each() -> void:
 	Billing.price_diagnostic = ""
 	Billing.show_price_diagnostic = true
 	Billing.store = Billing.get_node_or_null("NativeStore")
+	Fixture.use_locale("")
+	Fixture.set_expanded(false)
 	Fixture.restore_profile()
 
 
@@ -193,10 +196,15 @@ func test_home_points_to_the_options_after_the_free_pattern() -> void:
 	var main := Fixture.make_main(self)
 	Fixture.open(main, ["home", {}])
 	assert_null(main.find_child("PatternsCard", true, false))
+	assert_eq((main.find_child("PatternsLeft", true, false) as Label).text, "1 free pattern left")
+	assert_null(main.find_child("SeeOptionsButton", true, false))
 	Profile.successful_patterns = 1
 	Fixture.open(main, ["home", {}])
-	(main.find_child("SeeOptionsButton", true, false) as Button).pressed.emit()
+	var options := main.find_child("SeeOptionsButton", true, false) as Button
+	assert_eq(options.text, "Buy more patterns")
+	options.pressed.emit()
 	assert_eq(main.current().name, "paywall")
+	assert_eq(str(main.current().params.get("source", "")), "home")
 	main.queue_free()
 
 
@@ -215,7 +223,150 @@ func test_settings_opens_the_purchase_screen() -> void:
 	Fixture.open(main, ["settings", {}])
 	(main.find_child("PatternsButton", true, false) as Button).pressed.emit()
 	assert_eq(main.current().name, "paywall")
+	assert_eq(str(main.current().params.get("source", "")), "settings")
 	main.queue_free()
+
+
+func test_home_shows_patterns_left_for_zero_one_many_and_unlimited() -> void:
+	Profile.successful_patterns = 0
+	Profile.known_credits = 0
+	Billing.credits = 0
+	assert_eq(Profile.patterns_left(), 1)
+	var main := Fixture.make_main(self)
+	Fixture.open(main, ["home", {}])
+	assert_eq(_left_text(main), "1 free pattern left")
+	assert_null(main.find_child("BuyMoreButton", true, false))
+	Profile.successful_patterns = 1
+	Billing.updated.emit()
+	await _frames(2)
+	assert_eq(Profile.patterns_left(), 0)
+	assert_eq(_left_text(main), "0 patterns left")
+	assert_not_null(main.find_child("PatternsCard", true, false))
+	assert_null(main.find_child("BuyMoreButton", true, false))
+	Profile.known_credits = 1
+	Billing.credits = 1
+	Billing.updated.emit()
+	await _frames(2)
+	assert_eq(Profile.patterns_left(), 1)
+	assert_eq(_left_text(main), "1 pattern left")
+	assert_null(main.find_child("PatternsCard", true, false))
+	var buy := main.find_child("BuyMoreButton", true, false) as Button
+	assert_eq(buy.text, "Buy more patterns")
+	buy.pressed.emit()
+	assert_eq(str(main.current().params.get("source", "")), "home")
+	main.back()
+	await _frames(2)
+	Profile.known_credits = 4
+	Billing.credits = 4
+	Billing.updated.emit()
+	await _frames(2)
+	assert_eq(Profile.patterns_left(), 4)
+	assert_eq(_left_text(main), "4 patterns left")
+	assert_not_null(main.find_child("BuyMoreButton", true, false))
+	Profile.known_unlimited = true
+	Billing.unlimited = true
+	Billing.updated.emit()
+	await _frames(2)
+	assert_null(main.find_child("PatternsLeft", true, false))
+	assert_null(main.find_child("PatternsCard", true, false))
+	assert_null(main.find_child("BuyMoreButton", true, false))
+	main.queue_free()
+
+
+func test_purchase_prompt_shows_once_and_persists() -> void:
+	var main := Fixture.make_main(self)
+	await _finish_on_home(main)
+	assert_eq(Profile.successful_patterns, 1)
+	assert_true(Profile.should_prompt_purchase())
+	assert_eq(main.current().name, "draft")
+	main.back()
+	assert_true(Profile.purchase_prompt_shown)
+	assert_false(Profile.should_prompt_purchase())
+	assert_eq(main.screen_names(), ["home", "paywall"])
+	assert_eq(str(main.current().params.get("source", "")), "post_free")
+	var saved = JSON.parse_string(FileAccess.get_file_as_string(Profile.path))
+	assert_eq(bool(saved["purchasePromptShown"]), true)
+	Profile.load_profile()
+	assert_true(Profile.purchase_prompt_shown)
+	assert_eq(Profile.successful_patterns, 1)
+	await _finish_on_home(main)
+	(main.find_child("NewPatternButton", true, false) as Button).pressed.emit()
+	assert_eq(main.screen_names(), ["home"])
+	assert_true(Profile.purchase_prompt_shown)
+	main.queue_free()
+
+
+func test_no_purchase_prompt_while_drafting_or_with_review_up() -> void:
+	var main := Fixture.make_main(self)
+	Fixture.open(main, ["home", {}])
+	main.session = Fixture.session()
+	main.session.erase("draft")
+	main.session.fit_adjustment = true
+	main.api.transport.queue_result({"design": "aaron", "paper": "a4", "svg": "", "labels": {"pieces": []}, "yardage": []})
+	main.go("draft", {"autostart": true})
+	await _frames(6)
+	assert_eq(Profile.successful_patterns, 0, "a fit redraft does not count")
+	(main.find_child("NewPatternButton", true, false) as Button).pressed.emit()
+	assert_false(Profile.purchase_prompt_shown)
+	assert_eq(main.screen_names(), ["home"])
+	await _finish_on_home(main)
+	var drafting: Screen = main.current()
+	drafting._busy = true
+	main.back()
+	assert_false(Profile.purchase_prompt_shown)
+	assert_eq(main.screen_names(), ["home"])
+	await _finish_on_home(main)
+	NativeBridge.review_blocked = false
+	Profile.review_version = ""
+	Profile.review_asked_at = 0
+	NativeBridge.note_pattern_export("print", "ok")
+	assert_not_null(main.find_child("ReviewCard", true, false))
+	(main.find_child("NewPatternButton", true, false) as Button).pressed.emit()
+	assert_false(Profile.purchase_prompt_shown)
+	assert_eq(main.screen_names(), ["home"])
+	main.find_child("ReviewCard", true, false).free()
+	await _finish_on_home(main)
+	var form := Node.new()
+	form.name = "FeedbackForm"
+	main.add_child(form)
+	main.back()
+	assert_false(Profile.purchase_prompt_shown)
+	assert_eq(main.screen_names(), ["home"])
+	form.free()
+	await _finish_on_home(main)
+	main.session.awaiting_purchase = true
+	main.back()
+	assert_false(Profile.purchase_prompt_shown)
+	assert_eq(main.current().name, "home")
+	main.queue_free()
+
+
+func test_home_fits_in_german_with_larger_text() -> void:
+	Fixture.use_locale("de")
+	Fixture.set_expanded(true)
+	Profile.large_text = true
+	var main := Fixture.make_main(self)
+	main.simulate_insets(Vector4(59, 0, 34, 0))
+	for state in ["free", "zero", "one", "many", "unlimited"]:
+		_set_balance(state)
+		Fixture.open(main, ["home", {}])
+		await _frames(4)
+		assert_eq(Overflow.find(main, Fixture.screen_rect()), [], state)
+		if state == "unlimited":
+			assert_null(main.find_child("PatternsLeft", true, false))
+		elif state == "free":
+			assert_eq(_left_text(main), tr("home_left_free"))
+		elif state == "zero":
+			assert_eq(_left_text(main), tr("home_left_zero"))
+			assert_eq((main.find_child("SeeOptionsButton", true, false) as Button).text, tr("btn_buy_more"))
+		elif state == "one":
+			assert_eq(_left_text(main), tr("home_left_one"))
+		else:
+			assert_eq(_left_text(main), tr("home_left_many") % 4)
+	main.queue_free()
+	Fixture.set_expanded(false)
+	Fixture.use_locale("")
+	Profile.large_text = false
 
 
 func test_the_larger_text_switch_saves_the_setting() -> void:
@@ -229,6 +380,43 @@ func test_the_larger_text_switch_saves_the_setting() -> void:
 	Profile.large_text = false
 	main.apply_text_size()
 	main.queue_free()
+
+
+func _left_text(main: Node) -> String:
+	return (main.find_child("PatternsLeft", true, false) as Label).text
+
+
+func _set_balance(state: String) -> void:
+	Profile.successful_patterns = 0
+	Profile.known_credits = 0
+	Profile.known_unlimited = false
+	Billing.credits = 0
+	Billing.unlimited = false
+	match state:
+		"zero":
+			Profile.successful_patterns = 1
+		"one":
+			Profile.successful_patterns = 1
+			Profile.known_credits = 1
+			Billing.credits = 1
+		"many":
+			Profile.successful_patterns = 1
+			Profile.known_credits = 4
+			Billing.credits = 4
+		"unlimited":
+			Profile.successful_patterns = 2
+			Profile.known_unlimited = true
+			Billing.unlimited = true
+
+
+func _finish_on_home(main: Control) -> void:
+	await _frames(2)
+	Fixture.open(main, ["home", {}])
+	main.session = Fixture.session()
+	main.session.erase("draft")
+	main.api.transport.queue_result({"design": "aaron", "paper": "a4", "svg": "", "labels": {"pieces": []}, "yardage": []})
+	main.go("draft", {"autostart": true})
+	await _frames(6)
 
 
 func _frames(count: int) -> void:

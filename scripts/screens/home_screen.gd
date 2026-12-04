@@ -5,6 +5,9 @@ const SAMPLE_PHOTO := "res://assets/sample_garment.jpg"
 
 var _error: Label
 var _photo_source := "library"
+var _balance: VBoxContainer
+## One out_of_patterns_shown per visit at zero, the first time this screen is actually visible.
+var _reported_out := false
 
 
 func enter(_params: Dictionary) -> void:
@@ -20,8 +23,16 @@ func enter(_params: Dictionary) -> void:
 	var body := UI.label(tr("home_body"), "CaptionLabel")
 	body.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	page.add_child(body)
-	if Profile.needs_patterns():
-		page.add_child(_patterns_card())
+	_balance = VBoxContainer.new()
+	_balance.name = "PatternBalance"
+	_balance.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_balance.add_theme_constant_override("separation", 14)
+	page.add_child(_balance)
+	_rebuild_pattern_balance()
+	if not Billing.updated.is_connected(_rebuild_pattern_balance):
+		Billing.updated.connect(_rebuild_pattern_balance)
+	if not Profile.changed.is_connected(_rebuild_pattern_balance):
+		Profile.changed.connect(_rebuild_pattern_balance)
 	_error = UI.error_label()
 	page.add_child(_error)
 	if NativeBridge.can_use_camera():
@@ -55,7 +66,55 @@ func enter(_params: Dictionary) -> void:
 		NativeBridge.photo_finished.connect(_on_photo)
 
 
-## Shown once the free pattern is used and no credit or unlock is known.
+func resumed() -> void:
+	_rebuild_pattern_balance()
+
+
+## Remaining patterns. Hidden with Unlimited. Rebuilt when a purchase, a spent credit, or a finished pattern lands.
+func _rebuild_pattern_balance() -> void:
+	if _balance == null or not is_instance_valid(_balance):
+		return
+	for child in _balance.get_children():
+		_balance.remove_child(child)
+		child.queue_free()
+	if Billing.has_unlimited():
+		_balance.visible = false
+		return
+	var left := Profile.patterns_left()
+	var text := tr("home_left_free")
+	if Profile.successful_patterns >= 1:
+		if left <= 0:
+			text = tr("home_left_zero")
+		elif left == 1:
+			text = tr("home_left_one")
+		else:
+			text = tr("home_left_many") % left
+	var line := UI.caption(text)
+	line.name = "PatternsLeft"
+	line.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_balance.add_child(line)
+	_balance.visible = true
+	if Profile.successful_patterns < 1:
+		return
+	if left <= 0:
+		_balance.add_child(_patterns_card())
+		if is_visible_in_tree() and not _reported_out:
+			_reported_out = true
+			NativeBridge.log_event("out_of_patterns_shown", {"surface": "home"})
+		return
+	_reported_out = false
+	var buy := UI.button(tr("btn_buy_more"), true)
+	buy.name = "BuyMoreButton"
+	buy.pressed.connect(_buy_more)
+	_balance.add_child(buy)
+
+
+func _buy_more() -> void:
+	NativeBridge.log_event("buy_more_tapped", {"surface": "home"})
+	router.go("paywall", {"source": "home"})
+
+
+## Shown when nothing is left to draft. SeeOptionsButton keeps its name for the tests.
 func _patterns_card() -> Control:
 	var card := UI.card()
 	var top := UI.row(12)
@@ -65,9 +124,9 @@ func _patterns_card() -> Control:
 	top.add_child(UI.label(tr("home_out_title"), "TitleLabel"))
 	card.add_child(top)
 	card.add_child(UI.label(tr("home_out_body")))
-	var options := UI.button(tr("btn_see_options"), true)
+	var options := UI.button(tr("btn_buy_more"), true)
 	options.name = "SeeOptionsButton"
-	options.pressed.connect(func() -> void: router.go("paywall"))
+	options.pressed.connect(_buy_more)
 	card.add_child(options)
 	var panel := UI.card_panel(card)
 	panel.name = "PatternsCard"
@@ -75,6 +134,10 @@ func _patterns_card() -> Control:
 
 
 func _exit_tree() -> void:
+	if Billing.updated.is_connected(_rebuild_pattern_balance):
+		Billing.updated.disconnect(_rebuild_pattern_balance)
+	if Profile.changed.is_connected(_rebuild_pattern_balance):
+		Profile.changed.disconnect(_rebuild_pattern_balance)
 	if NativeBridge.photo_finished.is_connected(_on_photo):
 		NativeBridge.photo_finished.disconnect(_on_photo)
 

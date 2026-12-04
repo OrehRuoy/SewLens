@@ -26,6 +26,8 @@ var photo_consent := false
 ## Last in-app review ask. At most once for this app version, and not again for 30 days.
 var review_version := ""
 var review_asked_at := 0
+## The one purchase screen after the free pattern. Stays set so it is never shown again.
+var purchase_prompt_shown := false
 const REVIEW_GAP_SECONDS := 30 * 24 * 60 * 60
 
 
@@ -46,6 +48,7 @@ func load_profile() -> void:
 	photo_consent = false
 	review_version = ""
 	review_asked_at = 0
+	purchase_prompt_shown = false
 	if FileAccess.file_exists(path):
 		var json := JSON.new()
 		if json.parse(FileAccess.get_file_as_string(path)) == OK and typeof(json.data) == TYPE_DICTIONARY:
@@ -79,6 +82,7 @@ func to_dict() -> Dictionary:
 		"photoConsent": photo_consent,
 		"reviewVersion": review_version,
 		"reviewAskedAt": review_asked_at,
+		"purchasePromptShown": purchase_prompt_shown,
 	}
 
 
@@ -129,7 +133,8 @@ func note_review_asked() -> void:
 
 
 ## Counts a finished pattern. Every pattern after the free first one uses a known credit unless unlimited.
-func note_successful_pattern() -> int:
+## A fit adjustment does not call this. The first counted pattern logs free_pattern_used.
+func note_successful_pattern(design: String = "") -> int:
 	successful_patterns += 1
 	var spent := false
 	if successful_patterns > 1 and not known_unlimited and not Billing.has_unlimited():
@@ -137,8 +142,12 @@ func note_successful_pattern() -> int:
 		known_credits = maxi(0, balance - 1)
 		Billing.credits = known_credits
 		spent = true
+	var first_free := successful_patterns == 1
 	save()
+	if first_free:
+		NativeBridge.log_event("free_pattern_used", {"design": design})
 	if spent:
+		NativeBridge.log_event("credit_pattern_spent", {"patterns_left": patterns_left()})
 		Billing.updated.emit()
 	return successful_patterns
 
@@ -162,6 +171,16 @@ func remember_entitlement(credits: int, unlimited: bool) -> void:
 ## True when the free pattern is used and no credit or unlimited unlock is known.
 func needs_patterns() -> bool:
 	return successful_patterns >= 1 and not known_unlimited and known_credits <= 0
+
+
+## The free pattern, plus any credits the store has granted. Unlimited is separate.
+func patterns_left() -> int:
+	return maxi(0, 1 - successful_patterns) + Billing.pattern_credits()
+
+
+## Once, after the free pattern, when nothing is left to draft.
+func should_prompt_purchase() -> bool:
+	return needs_patterns() and not purchase_prompt_shown
 
 
 func units() -> String:
@@ -197,6 +216,7 @@ func _apply(source: Dictionary) -> void:
 	photo_consent = bool(source.get("photoConsent", false))
 	review_version = str(source.get("reviewVersion", ""))
 	review_asked_at = maxi(0, int(source.get("reviewAskedAt", 0)))
+	purchase_prompt_shown = bool(source.get("purchasePromptShown", false))
 
 
 func _push_overrides() -> void:
