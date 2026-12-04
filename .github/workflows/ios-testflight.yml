@@ -233,8 +233,29 @@ jobs:
           python3 tools/ios/inject_native_source.py build
           python3 tools/ios/add_firebase_pods.py build
           if ! command -v pod >/dev/null; then sudo gem install cocoapods -N; fi
+          pod --version
           PODDIR=$(dirname "$(find build -name Podfile | head -1)")
-          (cd "$PODDIR" && pod install)
+          # cdn.cocoapods.org sometimes refuses the trunk source on a fresh runner.
+          # The Godot export already finished; clear the cache and try again.
+          pods_ok=0
+          for attempt in 1 2 3; do
+            if [[ "$attempt" == 3 ]]; then
+              pod_cmd=(pod install --verbose)
+            else
+              pod_cmd=(pod install)
+            fi
+            if (cd "$PODDIR" && "${pod_cmd[@]}"); then
+              pods_ok=1
+              break
+            fi
+            echo "pod install failed (attempt ${attempt}); clearing the trunk cache"
+            rm -rf "$HOME/.cocoapods/repos/trunk"
+            sleep $((attempt * 20))
+          done
+          if [[ "$pods_ok" != 1 ]]; then
+            echo "::error::pod install failed after 3 attempts"
+            exit 1
+          fi
           grep -q 'SewLensNative.m in Sources' "$XCODEPROJ/project.pbxproj"
           NAME=$(basename "$XCODEPROJ" .xcodeproj)
           APP_PLIST="$(dirname "$XCODEPROJ")/${NAME}/${NAME}-Info.plist"
