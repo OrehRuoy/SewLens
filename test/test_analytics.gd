@@ -860,6 +860,249 @@ func test_restore_result_is_restored_empty_or_failed() -> void:
 	Billing.store = Billing.get_node_or_null("NativeStore")
 
 
+func test_photo_design_result_and_design_shown() -> void:
+	Profile.photo_consent = true
+	var main := Fixture.make_main(self)
+	main.session = Fixture.session()
+	main.api.transport.queue_result({"design": "aaron", "designName": "Aaron", "options": {}, "locale": "en"})
+	NativeBridge.events.clear()
+	main.go("analyze", {"autostart": true}, true)
+	await _frames(4)
+	_assert_event("photo_design_result", {"result": "success", "design": "aaron"})
+	_assert_event("design_shown", {"design": "aaron", "source": "photo"})
+	for event in NativeBridge.events:
+		if str(event.get("name", "")) != "photo_design_result":
+			continue
+		var params: Dictionary = event.params
+		assert_typeof(params.duration_ms, TYPE_INT)
+		assert_gte(int(params.duration_ms), 0)
+		assert_false(params.has("error"))
+	assert_eq(_event_count("design_shown"), 1)
+	main.reload_current()
+	await _frames(2)
+	assert_eq(_event_count("design_shown"), 1, "reload does not log the design again")
+	NativeBridge.events.clear()
+	(main.find_child("ChooseButton", true, false) as Button).pressed.emit()
+	(main.find_child("Design_bella", true, false) as Button).pressed.emit()
+	await _frames(2)
+	_assert_event("design_shown", {"design": "bella", "source": "manual"})
+	assert_eq(_event_count("design_shown"), 1, "a second design is logged once")
+	main.queue_free()
+	main = Fixture.make_main(self)
+	main.session = Fixture.session()
+	main.api.transport.queue_result({"design": "not-a-real-design", "options": {}})
+	NativeBridge.events.clear()
+	main.go("analyze", {"autostart": true}, true)
+	await _frames(4)
+	_assert_event("photo_design_result", {"result": "no_design"})
+	for event in NativeBridge.events:
+		if str(event.get("name", "")) != "photo_design_result":
+			continue
+		assert_false(event.params.has("design"))
+		assert_false(event.params.has("error"))
+		assert_gte(int(event.params.duration_ms), 0)
+	assert_eq(_event_count("design_shown"), 0)
+	main.queue_free()
+	main = Fixture.make_main(self)
+	main.session = Fixture.session()
+	main.api.transport.queue_error("UNAVAILABLE", "busy", 503)
+	NativeBridge.events.clear()
+	main.go("analyze", {"autostart": true}, true)
+	await _frames(4)
+	_assert_event("photo_design_result", {"result": "error", "error": "unavailable"})
+	for event in NativeBridge.events:
+		if str(event.get("name", "")) != "photo_design_result":
+			continue
+		assert_false(event.params.has("design"))
+		assert_gte(int(event.params.duration_ms), 0)
+	main.queue_free()
+	main = Fixture.make_main(self)
+	main.session = {}
+	NativeBridge.events.clear()
+	main.go("designs", {}, true)
+	(main.find_child("Design_florent", true, false) as Button).pressed.emit()
+	_assert_event("design_shown", {"design": "florent", "source": "manual"})
+	main.queue_free()
+
+
+func test_continue_asks_only_for_missing_core_keys() -> void:
+	var main := Fixture.make_main(self)
+	Profile.measurements = {"chest": 1000.0, "neck": 380.0}
+	main.session = Fixture.session()
+	NativeBridge.events.clear()
+	main.go("result", {}, true)
+	assert_has(Fixture.visible_texts(main), "1 of 3 measurements saved")
+	(main.find_child("ContinueButton", true, false) as Button).pressed.emit()
+	_assert_event("design_continue_tapped", {"design": "aaron", "missing": 2})
+	assert_eq(main.current().name, "measure")
+	assert_eq(main.current().get("keys"), ["hips", "hpsToWaistBack"])
+	_assert_event("measure_started", {"design": "aaron", "steps": 3, "then": "draft"})
+	var saved := {}
+	for key in DesignCatalog.required_measurements("penelope"):
+		saved[key] = float(DesignCatalog.measurement(key).typical)
+	saved.erase("seat")
+	Profile.measurements = saved
+	main.session = Fixture.session()
+	main.session.design = "penelope"
+	main.session.erase("shown_designs")
+	NativeBridge.events.clear()
+	main.go("result", {}, true)
+	assert_has(Fixture.visible_texts(main), "4 of 5 measurements saved")
+	(main.find_child("ContinueButton", true, false) as Button).pressed.emit()
+	_assert_event("design_continue_tapped", {"design": "penelope", "missing": 1})
+	assert_eq(main.current().get("keys"), ["seat"])
+	assert_eq((main.find_child("NextButton", true, false) as Button).text, "Save")
+	assert_null(main.find_child("FineTuneButton", true, false))
+	for key in DesignCatalog.core_keys("aaron"):
+		Profile.measurements[key] = float(DesignCatalog.measurement(key).typical)
+	main.session = Fixture.session()
+	main.session.erase("shown_designs")
+	main.api.transport.queue_result({"design": "aaron", "paper": "a4", "svg": "", "labels": {"pieces": []}, "yardage": []})
+	NativeBridge.events.clear()
+	main.go("result", {}, true)
+	(main.find_child("ContinueButton", true, false) as Button).pressed.emit()
+	_assert_event("design_continue_tapped", {"design": "aaron", "missing": 0})
+	assert_eq(main.current().name, "draft")
+	main.queue_free()
+
+
+func test_review_page_estimates_without_saving_and_logs_the_pass() -> void:
+	Profile.set_units_override("cm")
+	Profile.measurements = {"chest": 1000.0, "hips": 950.0, "hpsToWaistBack": 440.0}
+	var main := Fixture.make_main(self)
+	main.session = Fixture.session()
+	NativeBridge.events.clear()
+	var screen = main.go("measure", {"keys": ["chest", "hips", "hpsToWaistBack"], "then": "draft"}, true)
+	_assert_event("measure_started", {"design": "aaron", "steps": 4, "then": "draft"})
+	for step in 3:
+		(screen.find_child("NextButton", true, false) as Button).pressed.emit()
+		await _frames(2)
+		if step == 0:
+			_assert_event("measure_field_completed", {"field": "chest", "index": 1, "total": 3, "design": "aaron"})
+	assert_not_null(screen.find_child("DraftButton", true, false))
+	assert_null(screen.find_child("Tune_biceps", true, false))
+	assert_false(Profile.measurements.has("biceps"))
+	(screen.find_child("FineTuneButton", true, false) as Button).pressed.emit()
+	await _frames(2)
+	var row := screen.find_child("Tune_biceps", true, false) as Button
+	assert_not_null(row)
+	assert_true(row.text.ends_with("estimated"))
+	assert_has(Fixture.visible_texts(main), "Estimated from your other measurements. Change any you know for a closer fit.")
+	row.pressed.emit()
+	var edit: LineEdit = main.find_child("ValueInput", true, false)
+	edit.text = "32"
+	NativeBridge.events.clear()
+	(main.find_child("NextButton", true, false) as Button).pressed.emit()
+	await _frames(2)
+	assert_almost_eq(float(Profile.measurements.biceps), 320.0, 0.01)
+	assert_false(Profile.measurements.has("neck"), "an estimate is not written onto the profile")
+	row = main.find_child("Tune_biceps", true, false) as Button
+	assert_true(row.text.ends_with("saved"))
+	_assert_event("measure_field_completed", {"field": "biceps", "index": 1, "total": 1, "design": "aaron"})
+	_assert_event("measure_done", {"design": "aaron", "estimated": 6})
+	main.session.erase("draft")
+	main.api.transport.queue_result({"design": "aaron", "paper": "a4", "svg": "", "labels": {"pieces": []}, "yardage": []})
+	(main.find_child("DraftButton", true, false) as Button).pressed.emit()
+	await _frames(4)
+	_assert_event("measure_done", {"design": "aaron", "estimated": 6})
+	assert_eq(_event_count("measure_abandoned"), 0)
+	var sent: Dictionary = main.api.transport.last_data().measurements
+	for key in DesignCatalog.required_measurements("aaron"):
+		assert_true(sent.has(key), key)
+	assert_almost_eq(float(sent.biceps), 32.0, 0.001)
+	assert_almost_eq(float(sent.neck), 37.0, 0.001, "neck is the typical size, in centimetres")
+	assert_false(Profile.measurements.has("neck"))
+	main.queue_free()
+
+
+func test_a_finished_draft_sends_saved_measurements_unchanged() -> void:
+	Profile.set_units_override("cm")
+	var saved := {}
+	for key in DesignCatalog.required_measurements("aaron"):
+		saved[key] = float(DesignCatalog.measurement(key).typical)
+	Profile.measurements = saved
+	var main := Fixture.make_main(self)
+	main.session = Fixture.session()
+	main.session.erase("draft")
+	main.api.transport.queue_result({"design": "aaron", "paper": "a4", "svg": "", "labels": {"pieces": []}, "yardage": []})
+	main.go("draft", {"autostart": true}, true)
+	await _frames(4)
+	var sent: Dictionary = main.api.transport.last_data().measurements
+	assert_almost_eq(float(sent.chest), 100.0, 0.001)
+	assert_eq(float(sent.shoulderSlope), 13.0)
+	assert_eq(sent.size(), DesignCatalog.required_measurements("aaron").size())
+	main.queue_free()
+
+
+func test_measure_abandon_reasons() -> void:
+	var main := Fixture.make_main(self)
+	main.session = Fixture.session()
+	main.go("result", {}, true)
+	NativeBridge.events.clear()
+	main.go("measure", {"keys": ["chest", "waist"], "then": "back"})
+	main.back()
+	await _frames(2)
+	_assert_event("measure_abandoned", {"field": "chest", "index": 1, "total": 2, "reason": "back"})
+	assert_eq(_event_count("measure_abandoned"), 1)
+	NativeBridge.events.clear()
+	main.go("measure", {"keys": ["waist"], "then": "back"})
+	main.go("home", {}, true)
+	await _frames(2)
+	_assert_event("measure_abandoned", {"field": "waist", "index": 1, "total": 1, "reason": "left"})
+	assert_eq(_event_count("measure_abandoned"), 1)
+	var screen = main.go("measure", {"keys": ["hips"], "then": "back"})
+	NativeBridge.events.clear()
+	screen.notification(Node.NOTIFICATION_APPLICATION_PAUSED)
+	_assert_event("measure_abandoned", {"field": "hips", "index": 1, "total": 1, "reason": "background"})
+	screen.notification(Node.NOTIFICATION_APPLICATION_FOCUS_OUT)
+	assert_eq(_event_count("measure_abandoned"), 1, "pausing and losing focus log once")
+	main.go("home", {}, true)
+	await _frames(2)
+	assert_eq(_event_count("measure_abandoned"), 1, "leaving after a background log does not log again")
+	Profile.measurements = {"chest": 1000.0, "hips": 950.0, "hpsToWaistBack": 440.0}
+	main.session = Fixture.session()
+	main.go("result", {}, true)
+	screen = main.go("measure", {"keys": ["chest", "hips", "hpsToWaistBack"], "then": "draft"})
+	for _step in 3:
+		(screen.find_child("NextButton", true, false) as Button).pressed.emit()
+		await _frames(2)
+	NativeBridge.events.clear()
+	main.back()
+	await _frames(2)
+	_assert_event("measure_abandoned", {"field": "", "index": 4, "total": 4, "reason": "back"})
+	main.queue_free()
+
+
+func test_screen_view_uses_the_router_names() -> void:
+	var main := Fixture.make_main(self)
+	main.session = Fixture.session()
+	var names := ["onboarding", "home", "analyze", "consent", "result", "designs", "measure", "measurements", "draft", "guide", "fit", "paywall", "licenses", "settings", "patterns"]
+	for screen_name in names:
+		var params := {}
+		if screen_name == "analyze" or screen_name == "draft":
+			params = {"autostart": false}
+		elif screen_name == "measure":
+			params = {"keys": ["chest"], "then": "back"}
+		NativeBridge.events.clear()
+		main.go(screen_name, params, true)
+		_assert_event("screen_view", {"screen_name": screen_name, "screen_class": "SewLens"})
+		for event in NativeBridge.events:
+			if str(event.get("name", "")) != "screen_view":
+				continue
+			if str(event.params.get("screen_name", "")) != screen_name:
+				continue
+			assert_eq(event.params.get("screen_class"), "SewLens")
+			assert_eq(event.params.has("locale"), true)
+	NativeBridge.events.clear()
+	main.go("settings", {}, true)
+	main.go("licenses")
+	NativeBridge.events.clear()
+	main.back()
+	_assert_event("screen_view", {"screen_name": "settings", "screen_class": "SewLens"})
+	assert_eq(_event_count("screen_view"), 1)
+	main.queue_free()
+
+
 func _event_count(event_name: String) -> int:
 	var count := 0
 	for event in NativeBridge.events:

@@ -1,6 +1,7 @@
 extends Screen
 ## Guided measuring, one measurement per page, in the person's units.
 ## params.keys: measurements to take. params.then: "draft" or "back".
+## A draft pass that still has required keys after the core ends on a review page.
 
 var keys: Array = []
 var then := "back"
@@ -8,9 +9,16 @@ var index := 0
 var _input: LineEdit
 var _error: Label
 var _diagram: BodyDiagram
+var _on_summary := false
+var _finetune_open := false
+var _finished := false
+var _abandon_logged := false
+var _abandon_reason := ""
 
 
 func title_key() -> String:
+	if _on_summary:
+		return "title_measure_review"
 	return "title_measure"
 
 
@@ -18,15 +26,52 @@ func enter(params: Dictionary) -> void:
 	keys = params.get("keys", []).duplicate()
 	then = str(params.get("then", "back"))
 	index = 0
+	_on_summary = false
+	_finetune_open = false
+	_finished = false
+	_abandon_logged = false
+	_abandon_reason = ""
 	if then == "draft":
 		NativeBridge.log_pattern_started(session())
 	if keys.is_empty():
 		keys = DesignCatalog.measurement_keys()
+	if not keys.is_empty():
+		NativeBridge.log_event("measure_started", {
+			"design": str(session().get("design", "")),
+			"steps": _page_count(),
+			"then": then,
+		})
 	_render()
+
+
+func resumed() -> void:
+	if _on_summary:
+		_render_summary()
+		_refresh_title()
+
+
+## Header back sets the reason. The screen logs it on the way out, once.
+func on_back() -> bool:
+	if _finished:
+		return false
+	_abandon_reason = "back"
+	return false
 
 
 func current_key() -> String:
 	return str(keys[index])
+
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_APPLICATION_PAUSED or what == NOTIFICATION_APPLICATION_FOCUS_OUT:
+		if visible and not _finished:
+			_log_abandon("background")
+
+
+func _exit_tree() -> void:
+	if _finished or _abandon_logged:
+		return
+	_log_abandon(_abandon_reason if _abandon_reason != "" else "left")
 
 
 func _render() -> void:
@@ -74,8 +119,8 @@ func _render() -> void:
 		previous.name = "PreviousButton"
 		previous.pressed.connect(_previous)
 		buttons.add_child(previous)
-	var last := index == keys.size() - 1
-	var next := UI.button(tr("btn_save") if last else tr("btn_next"), true)
+	var finishing := index == keys.size() - 1 and not _shows_summary()
+	var next := UI.button(tr("btn_save") if finishing else tr("btn_next"), true)
 	next.name = "NextButton"
 	next.pressed.connect(_next)
 	buttons.add_child(next)
@@ -127,18 +172,137 @@ func _next() -> void:
 		_show(error)
 		return
 	Profile.save()
+	NativeBridge.log_event("measure_field_completed", {
+		"field": current_key(),
+		"index": index + 1,
+		"total": keys.size(),
+		"design": str(session().get("design", "")),
+	})
 	if index < keys.size() - 1:
 		index += 1
 		_render()
 		return
-	NativeBridge.log_event("measure_done", {})
-	if then == "draft":
-		router.replace("draft")
-	else:
-		router.back()
+	if _shows_summary():
+		_show_summary()
+		return
+	_finish()
 
 
 func _previous() -> void:
 	if index > 0:
 		index -= 1
 		_render()
+
+
+func _shows_summary() -> bool:
+	return not _optional_keys().is_empty()
+
+
+## Key pages, plus the review page when this draft pass still has keys to estimate.
+func _page_count() -> int:
+	return keys.size() + (1 if _shows_summary() else 0)
+
+
+func _optional_keys() -> Array:
+	if then != "draft" or router == null:
+		return []
+	var design := str(session().get("design", ""))
+	if not DesignCatalog.has_design(design):
+		return []
+	var core := {}
+	for key in DesignCatalog.core_keys(design):
+		core[str(key)] = true
+	var optional: Array = []
+	for key in DesignCatalog.required_measurements(design):
+		if not core.has(str(key)):
+			optional.append(str(key))
+	return optional
+
+
+func _show_summary() -> void:
+	_on_summary = true
+	_render_summary()
+	_refresh_title()
+
+
+func _render_summary() -> void:
+	var page := build_page()
+	var draft := UI.button(tr("btn_draft"), true)
+	draft.name = "DraftButton"
+	draft.pressed.connect(_finish)
+	page.add_child(draft)
+	var toggle := UI.button(tr("measure_finetune"))
+	toggle.name = "FineTuneButton"
+	toggle.pressed.connect(_toggle_finetune)
+	page.add_child(toggle)
+	if not _finetune_open:
+		return
+	page.add_child(UI.caption(tr("measure_finetune_note")))
+	var design := str(session().get("design", ""))
+	var estimated := DesignCatalog.estimate(design, Profile.measurements)
+	var unit := LocaleService.units()
+	var rows: Array = []
+	for key in _optional_keys():
+		var value := Units.format(float(estimated.get(key, 0)), unit, DesignCatalog.kind(key))
+		var state := tr("measure_saved") if _is_saved(key) else tr("measure_estimated")
+		var entry := UI.list_row(tr("fmt_finetune_row") % [DesignCatalog.measurement_name(key), value, state])
+		entry.name = "Tune_" + key
+		entry.pressed.connect(_tune.bind(key))
+		rows.append(entry)
+	if not rows.is_empty():
+		page.add_child(UI.group(rows))
+
+
+func _toggle_finetune() -> void:
+	_finetune_open = not _finetune_open
+	_render_summary()
+
+
+func _tune(key: String) -> void:
+	router.go("measure", {"keys": [key], "then": "back"})
+
+
+func _is_saved(key: String) -> bool:
+	return Profile.measurements.has(key) and DesignCatalog.validate(key, float(Profile.measurements[key])) == ""
+
+
+func _estimated_count(design: String) -> int:
+	if not DesignCatalog.has_design(design):
+		return 0
+	var count := 0
+	for key in DesignCatalog.required_measurements(design):
+		if not _is_saved(str(key)):
+			count += 1
+	return count
+
+
+func _finish() -> void:
+	_finished = true
+	var design := str(session().get("design", ""))
+	NativeBridge.log_event("measure_done", {"design": design, "estimated": _estimated_count(design)})
+	if then == "draft":
+		router.replace("draft")
+	else:
+		router.back()
+
+
+func _refresh_title() -> void:
+	if router and router.has_method("_refresh_header"):
+		router._refresh_header()
+
+
+func _log_abandon(reason: String) -> void:
+	if _finished or _abandon_logged or keys.is_empty():
+		return
+	_abandon_logged = true
+	var field := ""
+	var page := keys.size() + 1
+	if not _on_summary and index >= 0 and index < keys.size():
+		field = str(keys[index])
+		page = index + 1
+	NativeBridge.log_event("measure_abandoned", {
+		"field": field,
+		"index": page,
+		"total": _page_count(),
+		"reason": reason,
+	})

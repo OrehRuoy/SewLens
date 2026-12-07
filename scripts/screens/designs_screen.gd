@@ -31,6 +31,7 @@ func _choose(design: String) -> void:
 	var pick: Dictionary = session().get("pick", {})
 	var suggested = pick.get("options", {}) if str(pick.get("design", "")) == design else {}
 	session().design = design
+	session().design_source = "manual"
 	session().options = ResultFit.defaults_with(design, suggested)
 	if router.screen_names().has("result"):
 		router.back_to("result")

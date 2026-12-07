@@ -83,6 +83,124 @@ func test_corrupt_profile_loads_empty() -> void:
 	assert_false(Profile.onboarded)
 
 
+func test_core_keys_follow_the_short_list() -> void:
+	var expected := {
+		"aaron": ["chest", "hips", "hpsToWaistBack"],
+		"bella": ["chest", "waist", "hpsToWaistBack"],
+		"bent": ["chest", "hpsToWaistBack"],
+		"brian": ["chest", "hpsToWaistBack"],
+		"bruce": ["hips", "upperLeg", "waistToHips", "waistToUpperLeg"],
+		"charlie": ["waist", "seat", "waistToFloor", "waistToKnee"],
+		"florent": ["head"],
+		"hugo": ["chest", "hips", "hpsToWaistBack"],
+		"jaeger": ["chest", "waist", "hips", "hpsToWaistBack"],
+		"lily": ["waist", "seat", "waistToFloor", "waistToKnee"],
+		"paco": ["waist", "seat", "waistToFloor", "waistToKnee"],
+		"penelope": ["seat", "waist", "waistToHips", "waistToKnee", "waistToSeat"],
+		"sandy": ["hips", "waist", "waistToFloor", "waistToHips"],
+		"simon": ["chest", "waist", "hips", "hpsToWaistBack"],
+		"simone": ["chest", "waist", "hips", "hpsToWaistBack"],
+		"teagan": ["chest", "waist", "hips", "hpsToWaistBack"],
+		"titan": ["waist", "seat", "waistToFloor", "waistToKnee"],
+		"trayvon": ["hpsToWaistBack", "neck", "waistToHips"],
+		"umbra": ["waist", "hips", "seat", "waistToSeat"],
+		"wahid": ["chest", "waist", "hips", "hpsToWaistBack"],
+	}
+	assert_eq(expected.size(), DesignCatalog.design_names().size())
+	for name in DesignCatalog.design_names():
+		var required := DesignCatalog.required_measurements(name)
+		var core: Array = DesignCatalog.core_keys(name)
+		assert_eq(core, expected[name], name)
+		if required.size() <= 5:
+			assert_eq(core, required, "%s keeps every key" % name)
+		else:
+			assert_lte(core.size(), 4, name)
+			assert_lt(core.size(), required.size(), name)
+
+
+func test_estimate_covers_every_required_key() -> void:
+	for name in DesignCatalog.design_names():
+		var required: Array = DesignCatalog.required_measurements(name)
+		var empty: Dictionary = DesignCatalog.estimate(name, {})
+		assert_eq(empty.size(), required.size(), name)
+		_assert_matches(empty, _typicals(name), name)
+		assert_eq(DesignCatalog.validate_all(empty), {}, "%s typical estimates" % name)
+		var core_saved := {}
+		for key in DesignCatalog.core_keys(name):
+			core_saved[key] = float(DesignCatalog.measurement(key).typical)
+		var from_core: Dictionary = DesignCatalog.estimate(name, core_saved)
+		_assert_matches(from_core, _typicals(name), "%s core at typical" % name)
+		assert_eq(DesignCatalog.validate_all(from_core), {}, name)
+		for edge in ["min", "max"]:
+			var edged := {}
+			for key in DesignCatalog.core_keys(name):
+				edged[key] = float(DesignCatalog.measurement(key)[edge])
+			var estimated: Dictionary = DesignCatalog.estimate(name, edged)
+			assert_eq(estimated.size(), required.size(), "%s %s" % [name, edge])
+			for key in edged:
+				assert_almost_eq(float(estimated[key]), float(edged[key]), 0.001, "%s keeps saved %s" % [name, key])
+			assert_eq(DesignCatalog.validate_all(estimated), {}, "%s at %s" % [name, edge])
+		var saved := _typicals(name)
+		var echoed: Dictionary = DesignCatalog.estimate(name, saved)
+		assert_eq(echoed.size(), saved.size(), name)
+		for key in saved:
+			assert_almost_eq(float(echoed[key]), float(saved[key]), 0.001, "%s saved %s" % [name, key])
+		var bumped := saved.duplicate()
+		var bump_key: String = "biceps" if bumped.has("biceps") else str(required[0])
+		bumped[bump_key] = float(bumped[bump_key]) + 1.0
+		if DesignCatalog.validate_all(bumped).is_empty():
+			var kept: Dictionary = DesignCatalog.estimate(name, bumped)
+			assert_almost_eq(float(kept[bump_key]), float(bumped[bump_key]), 0.001, "%s keeps a saved %s" % [name, bump_key])
+
+
+func test_estimate_scales_from_the_core_and_does_not_save() -> void:
+	var saved := {"chest": 1200.0, "hips": 950.0, "hpsToWaistBack": 440.0}
+	var before := saved.duplicate()
+	var aaron: Dictionary = DesignCatalog.estimate("aaron", saved)
+	assert_eq(saved, before, "the saved map is not changed")
+	assert_almost_eq(float(aaron.biceps), 372.0, 0.02, "biceps follows the chest")
+	assert_almost_eq(float(aaron.neck), 444.0, 0.02)
+	assert_almost_eq(float(aaron.shoulderToShoulder), 516.0, 0.02, "shoulder width follows the chest")
+	assert_almost_eq(float(aaron.hpsToBust), 260.0, 0.02, "lengths stay typical when the core length is typical")
+	assert_almost_eq(float(aaron.shoulderSlope), 13.0, 0.001)
+	var tall := {"chest": 1000.0, "hips": 950.0, "hpsToWaistBack": 484.0}
+	var lengths: Dictionary = DesignCatalog.estimate("aaron", tall)
+	assert_almost_eq(float(lengths.hpsToBust), 286.0, 0.02)
+	assert_almost_eq(float(lengths.waistToArmpit), 253.0, 0.02)
+	assert_almost_eq(float(lengths.waistToHips), 121.0, 0.02)
+	assert_almost_eq(float(lengths.biceps), 310.0, 0.02)
+	var wide: Dictionary = DesignCatalog.estimate("aaron", {"chest": 1700.0})
+	assert_almost_eq(float(wide.neck), 560.0, 0.001, "neck is clamped to its maximum")
+	var bella: Dictionary = DesignCatalog.estimate("bella", {"waist": 1000.0})
+	assert_almost_eq(float(bella.chest), 1250.0, 0.02, "chest uses the core girth when it was not saved")
+	assert_almost_eq(float(bella.biceps), 387.5, 0.02)
+	assert_almost_eq(float(bella.waistBack), 500.0, 0.02, "waist back follows the waist")
+	var charlie: Dictionary = DesignCatalog.estimate("charlie", {"seat": 1200.0})
+	assert_almost_eq(float(charlie.knee), 456.0, 0.02, "knee follows the seat when hips are absent")
+	assert_almost_eq(float(charlie.seatBack), 600.0, 0.02)
+	var hugo: Dictionary = DesignCatalog.estimate("hugo", {"chest": 1200.0, "hips": 950.0, "hpsToWaistBack": 440.0})
+	assert_almost_eq(float(hugo.head), 570.0, 0.001, "head stays typical")
+	assert_almost_eq(float(hugo.shoulderSlope), 13.0, 0.001)
+	assert_almost_eq(float(hugo.shoulderToWrist), 600.0, 0.02, "arm length follows the core length")
+	assert_almost_eq(float(hugo.shoulderToShoulder), 516.0, 0.02)
+	var profile_before := Profile.measurements.duplicate()
+	DesignCatalog.estimate("aaron", Profile.measurements)
+	assert_eq(Profile.measurements, profile_before)
+
+
+func _typicals(name: String) -> Dictionary:
+	var values := {}
+	for key in DesignCatalog.required_measurements(name):
+		values[key] = float(DesignCatalog.measurement(key).typical)
+	return values
+
+
+func _assert_matches(got: Dictionary, expected: Dictionary, where: String) -> void:
+	for key in expected:
+		assert_true(got.has(key), "%s missing %s" % [where, key])
+		assert_almost_eq(float(got[key]), float(expected[key]), 0.001, "%s %s" % [where, key])
+
+
 func test_slider_defaults_are_fractions_and_clamped() -> void:
 	var options := ResultFit.defaults_with("aaron", {"chestEase": 5.0, "necklineDrop": 0.2})
 	assert_almost_eq(float(options.hipsEase), 0.08, 0.0001)

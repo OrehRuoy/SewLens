@@ -180,6 +180,45 @@ func test_units_follow_the_device_region() -> void:
 	assert_has(texts, "Automatisch (A4)")
 
 
+func test_measure_review_fits_german_and_larger_text() -> void:
+	var previous := Profile.measurements.duplicate()
+	Profile.measurements = {"chest": 1000.0, "hips": 950.0, "hpsToWaistBack": 440.0}
+	for expanded in [false, true]:
+		Fixture.use_locale("de")
+		Fixture.set_expanded(expanded)
+		Fixture.set_large_text(main, true)
+		main.session = Fixture.session()
+		var screen = main.go("measure", {"keys": ["chest", "hips", "hpsToWaistBack"], "then": "draft"}, true)
+		for _step in 3:
+			(screen.find_child("NextButton", true, false) as Button).pressed.emit()
+			await get_tree().process_frame
+		await get_tree().process_frame
+		var where := "de review %s" % ("130% larger" if expanded else "larger")
+		assert_eq(Overflow.find(main, Fixture.screen_rect()), [], where)
+		(screen.find_child("FineTuneButton", true, false) as Button).pressed.emit()
+		await get_tree().process_frame
+		await get_tree().process_frame
+		assert_eq(Overflow.find(main, Fixture.screen_rect()), [], "%s expanded" % where)
+		if not expanded:
+			assert_eq(main.get_node("Title").text, "Deine Maße")
+			assert_has(Fixture.visible_texts(main), "Maße feinjustieren (optional)")
+			assert_has(Fixture.visible_texts(main), "Geschätzt aus deinen anderen Maßen. Ändere, was du kennst, für eine bessere Passform.")
+			var saw_estimated := false
+			for text in Fixture.visible_texts(main):
+				if str(text).contains("geschätzt"):
+					saw_estimated = true
+			assert_true(saw_estimated, "a review row says geschätzt")
+			var saved_row := ""
+			for text in Fixture.visible_texts(main):
+				if str(text).contains("gespeichert"):
+					saved_row = text
+			assert_eq(saved_row, "", "core keys are not listed again on the review page")
+	Profile.measurements = previous
+	Fixture.use_locale("")
+	Fixture.set_expanded(false)
+	Fixture.set_large_text(main, false)
+
+
 func test_measure_screen_validates_and_saves() -> void:
 	LocaleService.units_override = "cm"
 	var screen := Fixture.open(main, ["measure", {"keys": ["waistToKnee"], "then": "back"}])

@@ -110,10 +110,7 @@ func _start() -> void:
 		return
 	_finished = false
 	var design := str(session().get("design", ""))
-	var values := {}
-	for key in DesignCatalog.required_measurements(design):
-		if Profile.measurements.has(key):
-			values[key] = Profile.measurements[key]
+	var values := DesignCatalog.estimate(design, Profile.measurements)
 	_busy = true
 	_status.visible = true
 	_retry.visible = false

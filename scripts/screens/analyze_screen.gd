@@ -59,17 +59,39 @@ func _start() -> void:
 		show_error(_error, "photo_failed")
 		return
 	_set_busy(true)
+	var started := Time.get_ticks_msec()
 	var result: Dictionary = await router.api.pick_design(bytes, UI.mime_for(path))
+	var duration := Time.get_ticks_msec() - started
+	if not result.get("ok", false):
+		NativeBridge.log_event("photo_design_result", {
+			"result": "error",
+			"duration_ms": duration,
+			"error": str(result.get("error", "")),
+		})
+		if not is_inside_tree():
+			return
+		_set_busy(false)
+		show_error(_error, API_ERRORS.get(str(result.get("error", "")), "err_api_server"))
+		return
+	var design := str(result.get("design", ""))
+	if design != "" and DesignCatalog.has_design(design):
+		NativeBridge.log_event("photo_design_result", {
+			"result": "success",
+			"duration_ms": duration,
+			"design": design,
+		})
+	else:
+		NativeBridge.log_event("photo_design_result", {
+			"result": "no_design",
+			"duration_ms": duration,
+		})
 	if not is_inside_tree():
 		return
 	_set_busy(false)
-	if not result.get("ok", false):
-		show_error(_error, API_ERRORS.get(str(result.get("error", "")), "err_api_server"))
-		return
 	session().pick = result
-	var design := str(result.get("design", ""))
 	if design != "" and DesignCatalog.has_design(design):
 		session().design = design
+		session().design_source = "photo"
 		session().options = ResultFit.defaults_with(design, result.get("options", {}))
 	else:
 		session().design = ""

@@ -108,6 +108,7 @@ func go(screen_name: String, params: Dictionary = {}, reset: bool = false) -> Sc
 	_stack.append(screen)
 	screen.enter(params)
 	_refresh_header()
+	_log_screen(screen_name)
 	return screen
 
 
@@ -124,11 +125,14 @@ func back() -> void:
 	var leaving := current()
 	if leaving.has_method("offer_purchase_prompt") and leaving.offer_purchase_prompt():
 		return
+	if leaving.has_method("on_back") and leaving.on_back():
+		return
 	var top: Screen = _stack.pop_back()
 	top.queue_free()
 	current().visible = true
 	current().resumed()
 	_refresh_header()
+	_log_screen(current().name)
 
 
 ## Pops screens until `screen_name` is on top. Returns false when it is not in the stack.
@@ -171,6 +175,10 @@ func apply_text_size() -> void:
 	bigger.set_font_size("font_size", "PriceLabel", 30)
 	bigger.set_font_size("font_size", "TextLink", 22)
 	theme = bigger
+
+
+func _log_screen(screen_name: String) -> void:
+	NativeBridge.log_event("screen_view", {"screen_name": screen_name, "screen_class": "SewLens"})
 
 
 func _refresh_header() -> void:
