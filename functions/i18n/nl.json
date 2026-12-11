@@ -46,7 +46,13 @@
     "interfacing": "Tussenvoering",
     "loop": "Lus",
     "tail": "Staart",
-    "tip": "Punt"
+    "tip": "Punt",
+    "cup": "Cup",
+    "strap": "Bandje",
+    "inside": "middenpaneel",
+    "outside": "zijpaneel",
+    "above": "boven",
+    "below": "onder"
   },
   "designs": {
     "aaron": "Aaron hemd",
@@ -62,8 +68,10 @@
     "paco": "Paco broek",
     "penelope": "Penelope kokerrok",
     "sandy": "Sandy cirkelrok",
+    "sasha": "Sasha skaterjurk",
     "simon": "Simon overhemd",
     "simone": "Simone overhemd",
+    "sophie": "Sophie slipdress",
     "teagan": "Teagan T-shirt",
     "titan": "Titan broekbasis",
     "trayvon": "Trayvon stropdas",

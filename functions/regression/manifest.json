@@ -91,6 +91,13 @@
     "license": "CC BY 2.5"
   },
   {
+    "id": "sasha",
+    "design": "sasha",
+    "file": "sasha.jpg",
+    "source": "https://commons.wikimedia.org/wiki/File:Summer_dress_(5634765615).jpg",
+    "license": "Public domain (USAID)"
+  },
+  {
     "id": "simon",
     "design": "simon",
     "file": "simon.jpg",
@@ -103,6 +110,13 @@
     "file": "simone.jpg",
     "source": "https://commons.wikimedia.org/wiki/File:Walapai_Indian_woman,_the_wife_of_Chief_Shurum,_with_W.H._James,_Hackbury,_Arizona,_ca.1900_(CHS-3182).jpg",
     "license": "Public domain pd"
+  },
+  {
+    "id": "sophie",
+    "design": "sophie",
+    "file": "sophie.jpg",
+    "source": "https://commons.wikimedia.org/wiki/File:Evening_dress_MET_62.96_CP1.jpeg",
+    "license": "CC0"
   },
   {
     "id": "teagan",

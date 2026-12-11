@@ -2,6 +2,8 @@
   "complaints": [
     {"id": "chest_tight", "option": "chestEase", "delta": 0.02},
     {"id": "chest_loose", "option": "chestEase", "delta": -0.02},
+    {"id": "bust_tight", "option": "bustEase", "delta": 0.02},
+    {"id": "bust_loose", "option": "bustEase", "delta": -0.02},
     {"id": "waist_tight", "option": "waistEase", "delta": 0.02},
     {"id": "waist_loose", "option": "waistEase", "delta": -0.02},
     {"id": "hips_tight", "option": "hipsEase", "delta": 0.02},

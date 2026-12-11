@@ -46,7 +46,13 @@
     "interfacing": "Entretela",
     "loop": "Lazo",
     "tail": "Cola",
-    "tip": "Punta"
+    "tip": "Punta",
+    "cup": "Copa",
+    "strap": "Tirante",
+    "inside": "panel central",
+    "outside": "panel lateral",
+    "above": "superior",
+    "below": "inferior"
   },
   "designs": {
     "aaron": "Camiseta Aaron",
@@ -62,8 +68,10 @@
     "paco": "Pantalón Paco",
     "penelope": "Falda lápiz Penelope",
     "sandy": "Falda circular Sandy",
+    "sasha": "Vestido skater Sasha",
     "simon": "Camisa Simon",
     "simone": "Camisa Simone",
+    "sophie": "Vestido lencero Sophie",
     "teagan": "Camiseta Teagan",
     "titan": "Base de pantalón Titan",
     "trayvon": "Corbata Trayvon",

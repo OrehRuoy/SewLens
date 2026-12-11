@@ -46,7 +46,13 @@
     "interfacing": "Entoilage",
     "loop": "Boucle",
     "tail": "Extrémité",
-    "tip": "Pointe"
+    "tip": "Pointe",
+    "cup": "Bonnet",
+    "strap": "Bretelle",
+    "inside": "panneau central",
+    "outside": "panneau de côté",
+    "above": "haut",
+    "below": "bas"
   },
   "designs": {
     "aaron": "Débardeur Aaron",
@@ -62,8 +68,10 @@
     "paco": "Pantalon Paco",
     "penelope": "Jupe crayon Penelope",
     "sandy": "Jupe cercle Sandy",
+    "sasha": "Robe patineuse Sasha",
     "simon": "Chemise Simon",
     "simone": "Chemise Simone",
+    "sophie": "Robe nuisette Sophie",
     "teagan": "T-shirt Teagan",
     "titan": "Base pantalon Titan",
     "trayvon": "Cravate Trayvon",

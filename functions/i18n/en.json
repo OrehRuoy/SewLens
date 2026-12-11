@@ -46,7 +46,13 @@
     "interfacing": "Interfacing",
     "loop": "Loop",
     "tail": "Tail",
-    "tip": "Tip"
+    "tip": "Tip",
+    "cup": "Cup",
+    "strap": "Strap",
+    "inside": "center panel",
+    "outside": "side panel",
+    "above": "upper",
+    "below": "lower"
   },
   "designs": {
     "aaron": "Aaron A-shirt",
@@ -62,8 +68,10 @@
     "paco": "Paco pants",
     "penelope": "Penelope pencil skirt",
     "sandy": "Sandy circle skirt",
+    "sasha": "Sasha skater dress",
     "simon": "Simon shirt",
     "simone": "Simone shirt",
+    "sophie": "Sophie slip dress",
     "teagan": "Teagan T-shirt",
     "titan": "Titan trouser block",
     "trayvon": "Trayvon tie",

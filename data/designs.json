@@ -2,6 +2,7 @@
   "categories": [
     "tops",
     "bottoms",
+    "dresses",
     "accessories",
     "blocks"
   ],
@@ -472,6 +473,60 @@
         }
       ]
     },
+    "sasha": {
+      "category": "dresses",
+      "measurements": [
+        "biceps",
+        "bustSpan",
+        "chest",
+        "crossSeam",
+        "crossSeamFront",
+        "highBust",
+        "hips",
+        "hpsToBust",
+        "hpsToWaistBack",
+        "hpsToWaistFront",
+        "neck",
+        "seat",
+        "shoulderSlope",
+        "shoulderToShoulder",
+        "shoulderToWrist",
+        "underbust",
+        "waist",
+        "waistBack",
+        "waistToArmpit",
+        "waistToHips",
+        "waistToKnee",
+        "waistToSeat",
+        "wrist"
+      ],
+      "sliders": [
+        {
+          "key": "chestEase",
+          "min": 5,
+          "max": 20,
+          "default": 11
+        },
+        {
+          "key": "waistEase",
+          "min": 1,
+          "max": 20,
+          "default": 5
+        },
+        {
+          "key": "bicepsEase",
+          "min": 0,
+          "max": 10,
+          "default": 0
+        },
+        {
+          "key": "lengthBonus",
+          "min": -100,
+          "max": 100,
+          "default": -10
+        }
+      ]
+    },
     "simon": {
       "category": "tops",
       "measurements": [
@@ -559,6 +614,52 @@
           "min": 0,
           "max": 50,
           "default": 15
+        }
+      ]
+    },
+    "sophie": {
+      "category": "dresses",
+      "measurements": [
+        "bustFront",
+        "bustPointToUnderbust",
+        "bustSpan",
+        "hips",
+        "hpsToBust",
+        "hpsToWaistBack",
+        "seat",
+        "shoulderSlope",
+        "shoulderToShoulder",
+        "underbust",
+        "waist",
+        "waistToHips",
+        "waistToKnee",
+        "waistToSeat",
+        "waistToUnderbust"
+      ],
+      "sliders": [
+        {
+          "key": "bustEase",
+          "min": 0,
+          "max": 25,
+          "default": 5
+        },
+        {
+          "key": "waistEase",
+          "min": 0,
+          "max": 25,
+          "default": 5
+        },
+        {
+          "key": "hipsEase",
+          "min": 0,
+          "max": 25,
+          "default": 5
+        },
+        {
+          "key": "lengthBonus",
+          "min": -50,
+          "max": 50,
+          "default": 0
         }
       ]
     },
@@ -741,6 +842,18 @@
       "max": 600,
       "typical": 310
     },
+    "bustFront": {
+      "kind": "length",
+      "min": 250,
+      "max": 900,
+      "typical": 500
+    },
+    "bustPointToUnderbust": {
+      "kind": "length",
+      "min": 30,
+      "max": 200,
+      "typical": 90
+    },
     "bustSpan": {
       "kind": "length",
       "min": 100,
@@ -908,6 +1021,12 @@
       "min": 100,
       "max": 320,
       "typical": 200
+    },
+    "waistToUnderbust": {
+      "kind": "length",
+      "min": 30,
+      "max": 220,
+      "typical": 100
     },
     "waistToUpperLeg": {
       "kind": "length",

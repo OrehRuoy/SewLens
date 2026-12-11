@@ -21,6 +21,7 @@ export const STRINGS_PATH = join(repo, 'i18n/strings.csv')
 export const CATEGORIES = {
   tops: ['aaron', 'hugo', 'jaeger', 'simon', 'simone', 'teagan', 'wahid'],
   bottoms: ['bruce', 'charlie', 'lily', 'paco', 'penelope', 'sandy', 'umbra'],
+  dresses: ['sasha', 'sophie'],
   accessories: ['florent', 'trayvon'],
   blocks: ['bella', 'bent', 'brian', 'titan'],
 }
@@ -28,6 +29,7 @@ export const CATEGORIES = {
 /** Options shown as sliders, in display order. Each has an opt_<key> string row. */
 export const SLIDER_OPTIONS = [
   'chestEase',
+  'bustEase',
   'waistEase',
   'hipsEase',
   'seatEase',
@@ -42,6 +44,11 @@ export const SLIDER_OPTIONS = [
   'xStretch',
 ]
 export const MAX_SLIDERS = 4
+
+/** Designs whose most useful sliders are not the first four in SLIDER_OPTIONS order. */
+export const SLIDER_OVERRIDES = {
+  sophie: ['bustEase', 'waistEase', 'hipsEase', 'lengthBonus'],
+}
 
 /**
  * Accepted range and a typical adult value, in millimetres (degrees for
@@ -99,7 +106,7 @@ export function buildCatalog() {
     for (const key of measurements) used.add(key)
     const options = config.options || {}
     const sliders = []
-    for (const key of SLIDER_OPTIONS) {
+    for (const key of SLIDER_OVERRIDES[name] || SLIDER_OPTIONS) {
       const rule = options[key]
       if (!rule || typeof rule !== 'object' || rule.pct === undefined) continue
       if (sliders.length >= MAX_SLIDERS) break

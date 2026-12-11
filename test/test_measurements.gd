@@ -17,7 +17,7 @@ func after_each() -> void:
 
 func test_catalog_lists_every_design_with_measurements() -> void:
 	var names := DesignCatalog.design_names()
-	assert_eq(names.size(), 20)
+	assert_eq(names.size(), 22)
 	for name in names:
 		assert_gt(DesignCatalog.required_measurements(name).size(), 0, name)
 		assert_true(DesignCatalog.design(name).get("category", "") in DesignCatalog.categories(), name)
@@ -98,8 +98,10 @@ func test_core_keys_follow_the_short_list() -> void:
 		"paco": ["waist", "seat", "waistToFloor", "waistToKnee"],
 		"penelope": ["seat", "waist", "waistToHips", "waistToKnee", "waistToSeat"],
 		"sandy": ["hips", "waist", "waistToFloor", "waistToHips"],
+		"sasha": ["chest", "highBust", "waist", "hpsToWaistBack", "waistToKnee"],
 		"simon": ["chest", "waist", "hips", "hpsToWaistBack"],
 		"simone": ["chest", "highBust", "waist", "hips", "hpsToWaistBack"],
+		"sophie": ["bustFront", "underbust", "seat", "hpsToWaistBack", "waistToKnee"],
 		"teagan": ["chest", "waist", "hips", "hpsToWaistBack"],
 		"titan": ["waist", "seat", "waistToFloor", "waistToKnee"],
 		"trayvon": ["hpsToWaistBack", "neck", "waistToHips"],
@@ -114,7 +116,7 @@ func test_core_keys_follow_the_short_list() -> void:
 		if required.size() <= 5:
 			assert_eq(core, required, "%s keeps every key" % name)
 		else:
-			var cap := 5 if "highBust" in required else 4
+			var cap := 5 if DesignCatalog.CORE_OVERRIDES.has(name) or "highBust" in required else 4
 			assert_lte(core.size(), cap, name)
 			assert_lt(core.size(), required.size(), name)
 
@@ -187,6 +189,13 @@ func test_estimate_scales_from_the_core_and_does_not_save() -> void:
 	var profile_before := Profile.measurements.duplicate()
 	DesignCatalog.estimate("aaron", Profile.measurements)
 	assert_eq(Profile.measurements, profile_before)
+
+
+func test_sophie_bust_keys_scale_from_underbust() -> void:
+	var estimated: Dictionary = DesignCatalog.estimate("sophie", {"underbust": 900.0})
+	assert_almost_eq(float(estimated.bustFront), 500.0 * 900.0 / 780.0, 0.1, "bust front follows the underbust")
+	assert_almost_eq(float(estimated.bustSpan), 190.0 * 900.0 / 780.0, 0.1, "bust span follows the underbust")
+	assert_eq(DesignCatalog.validate_all(estimated), {})
 
 
 func test_simone_keeps_a_saved_high_bust_and_estimates_it_from_the_chest() -> void:

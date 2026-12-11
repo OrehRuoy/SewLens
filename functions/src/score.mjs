@@ -1,7 +1,7 @@
 import { pickDesign } from './pick-design.mjs'
 import { memoryQuotaStore } from './quota.mjs'
 
-/** Score a labeled photo set. The job passes at 16 or more correct designs out of 20. */
+/** Score a labeled photo set. The job passes at 80% correct, rounded up, with at least 20 photos. */
 export async function scoreCases(cases, client, runtime = {}) {
   const store = runtime.store || memoryQuotaStore()
   const details = []
@@ -24,5 +24,5 @@ export async function scoreCases(cases, client, runtime = {}) {
     }
   }
   const total = cases.length
-  return { correct, total, passed: total >= 20 && correct >= 16, details }
+  return { correct, total, passed: total >= 20 && correct >= Math.ceil(total * 0.8), details }
 }

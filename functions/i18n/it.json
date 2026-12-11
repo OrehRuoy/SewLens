@@ -46,7 +46,13 @@
     "interfacing": "Interfodera",
     "loop": "Asola",
     "tail": "Coda",
-    "tip": "Punta"
+    "tip": "Punta",
+    "cup": "Coppa",
+    "strap": "Spallina",
+    "inside": "pannello centrale",
+    "outside": "pannello laterale",
+    "above": "superiore",
+    "below": "inferiore"
   },
   "designs": {
     "aaron": "Canotta Aaron",
@@ -62,8 +68,10 @@
     "paco": "Pantalone Paco",
     "penelope": "Gonna a tubino Penelope",
     "sandy": "Gonna a ruota Sandy",
+    "sasha": "Abito skater Sasha",
     "simon": "Camicia Simon",
     "simone": "Camicia Simone",
+    "sophie": "Abito sottoveste Sophie",
     "teagan": "T-shirt Teagan",
     "titan": "Base pantalone Titan",
     "trayvon": "Cravatta Trayvon",

@@ -46,7 +46,13 @@
     "interfacing": "Einlage",
     "loop": "Schlaufe",
     "tail": "Ende",
-    "tip": "Spitze"
+    "tip": "Spitze",
+    "cup": "Körbchen",
+    "strap": "Träger",
+    "inside": "Mittelteil",
+    "outside": "Seitenteil",
+    "above": "oben",
+    "below": "unten"
   },
   "designs": {
     "aaron": "Aaron Unterhemd",
@@ -62,8 +68,10 @@
     "paco": "Paco Hose",
     "penelope": "Penelope Bleistiftrock",
     "sandy": "Sandy Tellerrock",
+    "sasha": "Sasha Skaterkleid",
     "simon": "Simon Hemd",
     "simone": "Simone Hemd",
+    "sophie": "Sophie Slipdress",
     "teagan": "Teagan T-Shirt",
     "titan": "Titan Hosen-Grundschnitt",
     "trayvon": "Trayvon Krawatte",

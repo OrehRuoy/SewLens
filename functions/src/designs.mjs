@@ -11,8 +11,10 @@ import { Lily } from '@freesewing/lily'
 import { Paco } from '@freesewing/paco'
 import { Penelope } from '@freesewing/penelope'
 import { Sandy } from '@freesewing/sandy'
+import { Sasha } from '@freesewing/sasha'
 import { Simon } from '@freesewing/simon'
 import { Simone } from '@freesewing/simone'
+import { Sophie } from '@freesewing/sophie'
 import { Teagan } from '@freesewing/teagan'
 import { Titan } from '@freesewing/titan'
 import { Trayvon } from '@freesewing/trayvon'
@@ -33,8 +35,10 @@ export const DESIGNS = {
   paco: Paco,
   penelope: Penelope,
   sandy: Sandy,
+  sasha: Sasha,
   simon: Simon,
   simone: Simone,
+  sophie: Sophie,
   teagan: Teagan,
   titan: Titan,
   trayvon: Trayvon,

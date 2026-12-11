@@ -7,12 +7,15 @@ import { fromMillimetres, LOCALES, normalizeLocale } from './units.mjs'
 const directory = join(dirname(fileURLToPath(import.meta.url)), '../i18n')
 
 const APP_MEASUREMENT_NAMES = { chest: 'Bust / chest' }
+const APP_DESIGN_NAMES = { sophie: 'Sophie slip dress' }
 
 export const catalogs = Object.fromEntries(
   LOCALES.map((locale) => [locale, JSON.parse(readFileSync(join(directory, `${locale}.json`), 'utf8'))])
 )
 
 const PART_TOKENS = [
+  'strap',
+  'cup',
   'interfacing',
   'undersleeve',
   'topsleeve',
@@ -41,6 +44,8 @@ const PART_TOKENS = [
   'tip',
 ]
 
+const PART_QUALIFIERS = ['inside', 'outside', 'above', 'below']
+
 export function translate(locale, key) {
   const language = catalogs[locale] ? locale : normalizeLocale(locale)
   if (language === 'en' && key.startsWith('measurements.')) {
@@ -50,6 +55,7 @@ export function translate(locale, key) {
   }
   if (language === 'en' && key.startsWith('designs.')) {
     const name = key.slice('designs.'.length)
+    if (APP_DESIGN_NAMES[name]) return APP_DESIGN_NAMES[name]
     if (freesewingDesigns[name]?.t) return freesewingDesigns[name].t
   }
   const [group, leaf] = key.split('.')
@@ -62,7 +68,10 @@ export function pieceLabel(locale, partName) {
   const tail = String(partName).split('.').pop() || String(partName)
   const lower = tail.toLowerCase()
   for (const token of PART_TOKENS) {
-    if (lower.includes(token)) return translate(locale, `parts.${token}`)
+    if (!lower.includes(token)) continue
+    const base = translate(locale, `parts.${token}`)
+    const extra = PART_QUALIFIERS.filter((word) => lower.includes(word)).map((word) => translate(locale, `parts.${word}`))
+    return extra.length ? `${base} (${extra.join(', ')})` : base
   }
   return tail
 }

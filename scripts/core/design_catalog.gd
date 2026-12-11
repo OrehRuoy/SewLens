@@ -26,10 +26,16 @@ const CORE_ORDER := [
 	"chest", "highBust", "waist", "hips", "seat", "hpsToWaistBack",
 	"waistToFloor", "waistToKnee", "waistToUpperLeg", "waistToSeat",
 ]
+## Dresses pick their own core: the keys that move the draft most (measured 2026-12-11).
+const CORE_OVERRIDES := {
+	"sasha": ["chest", "highBust", "waist", "hpsToWaistBack", "waistToKnee"],
+	"sophie": ["bustFront", "underbust", "seat", "hpsToWaistBack", "waistToKnee"],
+}
 const GIRTHS := {"chest": true, "waist": true, "hips": true, "seat": true}
 ## shoulderToShoulder is listed here on purpose: it follows the chest, not a length.
 const CHEST_SCALED := {
 	"chest": true, "highBust": true, "underbust": true, "bustSpan": true,
+	"bustFront": true, "highBustFront": true, "bustPointToUnderbust": true,
 	"biceps": true, "neck": true, "shoulderToShoulder": true, "wrist": true,
 }
 const HIPS_SCALED := {
@@ -144,12 +150,15 @@ static func missing(name: String, values_mm: Dictionary) -> Array:
 
 
 ## Measurements the person is asked for. Designs with 5 or fewer required keys
-## keep every key, in catalog order. Larger designs keep the first 4 of
-## CORE_ORDER, or the first 5 when the design requires highBust.
+## keep every key, in catalog order. Dresses use CORE_OVERRIDES. Other larger
+## designs keep the first 4 of CORE_ORDER, or the first 5 when the design
+## requires highBust.
 static func core_keys(name: String) -> Array:
 	var required := required_measurements(name)
 	if required.size() <= 5:
 		return required.duplicate()
+	if CORE_OVERRIDES.has(name):
+		return CORE_OVERRIDES[name].duplicate()
 	var cap := 5 if "highBust" in required else 4
 	var keys: Array = []
 	for key in CORE_ORDER:
@@ -227,8 +236,9 @@ static func _core_girth_mean(name: String, saved_mm: Dictionary) -> float:
 
 
 static func _chest_ratio(name: String, saved_mm: Dictionary) -> float:
-	if _usable(saved_mm, "chest"):
-		return _ratio_of(saved_mm, "chest")
+	for key in ["chest", "underbust", "bustFront", "highBust"]:
+		if _usable(saved_mm, key):
+			return _ratio_of(saved_mm, key)
 	return _core_girth_mean(name, saved_mm)
 
 

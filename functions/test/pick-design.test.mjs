@@ -379,13 +379,13 @@ describe('photo regression score', () => {
     }
   })
 
-  test('16 of 20 passes and 15 of 20 fails', async () => {
-    const passing = await scoreCases(cases(), scoredClient(16))
-    expect(passing.correct).toBe(16)
-    expect(passing.total).toBe(20)
+  test('18 of 22 passes and 17 of 22 fails', async () => {
+    const passing = await scoreCases(cases(), scoredClient(18))
+    expect(passing.correct).toBe(18)
+    expect(passing.total).toBe(22)
     expect(passing.passed).toBe(true)
-    const failing = await scoreCases(cases(), scoredClient(15))
-    expect(failing.correct).toBe(15)
+    const failing = await scoreCases(cases(), scoredClient(17))
+    expect(failing.correct).toBe(17)
     expect(failing.passed).toBe(false)
   })
 })
