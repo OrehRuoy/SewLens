@@ -26,3 +26,7 @@ Fonts in the app (`assets/fonts`, license text in `assets/fonts/OFL.txt`):
 | Noto Sans JP, subset to kana, JIS level 1 kanji and the app's strings (`functions/scripts/subset-jp-font.mjs`) | SIL Open Font License 1.1 |
 
 Build tools: `subset-font` (BSD-3-Clause) makes the Japanese subset.
+
+## Sample photo
+
+assets/sample_garment.jpg: Blouse by Jeanne Lanvin, 1946, The Metropolitan Museum of Art (accession CI.63.38.3), CC0 1.0 public domain dedication, via Wikimedia Commons File:Blouse_MET_CI63.38.3_F.jpg. Resized to 600 px wide.

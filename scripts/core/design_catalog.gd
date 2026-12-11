@@ -20,9 +20,10 @@ const ORDERED_PAIRS := [
 	["waistToArmpit", "hpsToWaistBack"],
 ]
 
-## Core measurements, in the order they are asked. A design keeps at most four.
+## Core measurements, in the order they are asked. A design keeps at most four,
+## or five when it requires highBust.
 const CORE_ORDER := [
-	"chest", "waist", "hips", "seat", "hpsToWaistBack",
+	"chest", "highBust", "waist", "hips", "seat", "hpsToWaistBack",
 	"waistToFloor", "waistToKnee", "waistToUpperLeg", "waistToSeat",
 ]
 const GIRTHS := {"chest": true, "waist": true, "hips": true, "seat": true}
@@ -143,16 +144,18 @@ static func missing(name: String, values_mm: Dictionary) -> Array:
 
 
 ## Measurements the person is asked for. Designs with 5 or fewer required keys
-## keep every key, in catalog order. Larger designs keep the first 4 of CORE_ORDER.
+## keep every key, in catalog order. Larger designs keep the first 4 of
+## CORE_ORDER, or the first 5 when the design requires highBust.
 static func core_keys(name: String) -> Array:
 	var required := required_measurements(name)
 	if required.size() <= 5:
 		return required.duplicate()
+	var cap := 5 if "highBust" in required else 4
 	var keys: Array = []
 	for key in CORE_ORDER:
 		if key in required:
 			keys.append(key)
-		if keys.size() == 4:
+		if keys.size() == cap:
 			break
 	return keys
 

@@ -20,7 +20,7 @@ const measurements = {
 
 describe('localized labels', () => {
   test('English measurement names come from @freesewing/i18n', () => {
-    expect(measurementLabel('en', 'chest')).toBe(freesewingMeasurements.chest)
+    expect(measurementLabel('en', 'chest')).toBe('Bust / chest')
     expect(measurementLabel('en', 'inseam')).toBe(freesewingMeasurements.inseam)
   })
 

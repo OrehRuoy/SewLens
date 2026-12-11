@@ -86,7 +86,7 @@ func test_corrupt_profile_loads_empty() -> void:
 func test_core_keys_follow_the_short_list() -> void:
 	var expected := {
 		"aaron": ["chest", "hips", "hpsToWaistBack"],
-		"bella": ["chest", "waist", "hpsToWaistBack"],
+		"bella": ["chest", "highBust", "waist", "hpsToWaistBack"],
 		"bent": ["chest", "hpsToWaistBack"],
 		"brian": ["chest", "hpsToWaistBack"],
 		"bruce": ["hips", "upperLeg", "waistToHips", "waistToUpperLeg"],
@@ -99,7 +99,7 @@ func test_core_keys_follow_the_short_list() -> void:
 		"penelope": ["seat", "waist", "waistToHips", "waistToKnee", "waistToSeat"],
 		"sandy": ["hips", "waist", "waistToFloor", "waistToHips"],
 		"simon": ["chest", "waist", "hips", "hpsToWaistBack"],
-		"simone": ["chest", "waist", "hips", "hpsToWaistBack"],
+		"simone": ["chest", "highBust", "waist", "hips", "hpsToWaistBack"],
 		"teagan": ["chest", "waist", "hips", "hpsToWaistBack"],
 		"titan": ["waist", "seat", "waistToFloor", "waistToKnee"],
 		"trayvon": ["hpsToWaistBack", "neck", "waistToHips"],
@@ -114,7 +114,8 @@ func test_core_keys_follow_the_short_list() -> void:
 		if required.size() <= 5:
 			assert_eq(core, required, "%s keeps every key" % name)
 		else:
-			assert_lte(core.size(), 4, name)
+			var cap := 5 if "highBust" in required else 4
+			assert_lte(core.size(), cap, name)
 			assert_lt(core.size(), required.size(), name)
 
 
@@ -186,6 +187,13 @@ func test_estimate_scales_from_the_core_and_does_not_save() -> void:
 	var profile_before := Profile.measurements.duplicate()
 	DesignCatalog.estimate("aaron", Profile.measurements)
 	assert_eq(Profile.measurements, profile_before)
+
+
+func test_simone_keeps_a_saved_high_bust_and_estimates_it_from_the_chest() -> void:
+	var kept: Dictionary = DesignCatalog.estimate("simone", {"chest": 1200.0, "highBust": 1050.0})
+	assert_almost_eq(float(kept.highBust), 1050.0, 0.001, "a saved high bust stays")
+	var estimated: Dictionary = DesignCatalog.estimate("simone", {"chest": 1200.0})
+	assert_almost_eq(float(estimated.highBust), 1104.0, 0.02, "high bust follows the chest")
 
 
 func _typicals(name: String) -> Dictionary:

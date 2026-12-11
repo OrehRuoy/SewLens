@@ -6,6 +6,8 @@ import { fromMillimetres, LOCALES, normalizeLocale } from './units.mjs'
 
 const directory = join(dirname(fileURLToPath(import.meta.url)), '../i18n')
 
+const APP_MEASUREMENT_NAMES = { chest: 'Bust / chest' }
+
 export const catalogs = Object.fromEntries(
   LOCALES.map((locale) => [locale, JSON.parse(readFileSync(join(directory, `${locale}.json`), 'utf8'))])
 )
@@ -43,6 +45,7 @@ export function translate(locale, key) {
   const language = catalogs[locale] ? locale : normalizeLocale(locale)
   if (language === 'en' && key.startsWith('measurements.')) {
     const name = key.slice('measurements.'.length)
+    if (APP_MEASUREMENT_NAMES[name]) return APP_MEASUREMENT_NAMES[name]
     if (freesewingMeasurements[name]) return freesewingMeasurements[name]
   }
   if (language === 'en' && key.startsWith('designs.')) {
