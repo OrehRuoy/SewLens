@@ -7,6 +7,10 @@ const UNLIMITED := "orehruoy.sewlens.unlimited"
 const PRICE_TIMEOUT := 15.0
 ## The Play or App Store sheet stays open while the person confirms a purchase.
 const SHEET_TIMEOUT := 600.0
+## StoreKit writes this file when Transaction.updates delivers a SewLens transaction.
+const STORE_UPDATE_FILE := "sewlens_store_update.json"
+## Restores that run by themselves (launch, store update) stay quiet: no analytics, no review block.
+const QUIET_SOURCES := ["launch", "update"]
 
 var store: Object
 var prices := {}
@@ -87,10 +91,27 @@ func note_billing_progress(loaded: Dictionary) -> void:
 
 
 ## Grants any Play purchase that is still owned. A credit is consumed only after this succeeds.
-func recover_owned(api: ApiClient) -> void:
+func recover_owned(api: ApiClient, source: String = "launch") -> void:
 	if store == null:
 		return
-	await restore(api)
+	await restore(api, source)
+
+
+## iOS: re-check ownership after StoreKit reported a refund, an Ask to Buy approval, or a renewal.
+func check_store_updates(api: ApiClient) -> void:
+	if not OS.has_feature("ios"):
+		return
+	var path := OS.get_user_data_dir().path_join(STORE_UPDATE_FILE)
+	if not FileAccess.file_exists(path):
+		return
+	DirAccess.remove_absolute(path)
+	await recover_owned(api, "update")
+
+
+## The App Store offer-code sheet, through the same request queue as every other store call.
+func present_offer() -> void:
+	if store != null and store.has_method("offer"):
+		await store.offer()
 
 
 func buy(product_id: String, api: ApiClient) -> Dictionary:
@@ -108,23 +129,27 @@ func buy(product_id: String, api: ApiClient) -> Dictionary:
 			NativeBridge.log_event("purchase_failed", purchase_failure_params(product_id, receipt))
 		_log_billing_error(receipt)
 		return receipt
-	return await _verify(api, receipt)
+	return await _verify(api, receipt, "purchase")
 
 
-func restore(api: ApiClient) -> Dictionary:
+## source is "restore" for the Restore button, "launch" or "update" when the app checks by itself.
+func restore(api: ApiClient, source: String = "restore") -> Dictionary:
+	var quiet: bool = source in QUIET_SOURCES
 	var found: Dictionary = await store.restore()
 	if not found.get("ok", false):
-		_log_billing_error(found)
+		if not quiet:
+			_log_billing_error(found)
 		return found
 	var receipts: Array = found.get("receipts", [])
 	if receipts.is_empty():
-		NativeBridge.block_review()
+		if not quiet:
+			NativeBridge.block_review()
 		return {"ok": true, "empty": true}
 	var last := {"ok": true}
 	for receipt in receipts:
 		if typeof(receipt) != TYPE_DICTIONARY:
 			continue
-		last = await _verify(api, receipt)
+		last = await _verify(api, receipt, source)
 		if not last.get("ok", false):
 			return last
 	return last
@@ -139,20 +164,29 @@ func redeem(code: String, api: ApiClient) -> Dictionary:
 	return result
 
 
-func _verify(api: ApiClient, receipt: Dictionary) -> Dictionary:
+## Only a new purchase logs purchase and purchase_granted. A restore logs restore_granted,
+## and a quiet launch or update check logs nothing, so one sale is counted once.
+func _verify(api: ApiClient, receipt: Dictionary, source: String = "purchase") -> Dictionary:
 	var result: Dictionary = await api.verify_purchase(receipt)
 	var product := str(receipt.get("productId", ""))
 	var named := {"product": product, "product_id": product}
+	var quiet: bool = source in QUIET_SOURCES
 	if result.get("ok", false):
 		_remember(result)
-		NativeBridge.block_review()
-		NativeBridge.log_event("purchase_granted", named)
-		if not bool(receipt.get("revoked", false)):
-			NativeBridge.log_event("purchase", named)
+		if not quiet:
+			NativeBridge.block_review()
+		if source == "purchase":
+			NativeBridge.log_event("purchase_granted", named)
+			if not bool(receipt.get("revoked", false)):
+				NativeBridge.log_event("purchase", named)
+		elif not quiet:
+			var restored := named.duplicate()
+			restored["revoked"] = bool(receipt.get("revoked", false))
+			NativeBridge.log_event("restore_granted", restored)
 		var transaction := str(receipt.get("transactionId", ""))
 		if transaction != "" and store != null:
 			store.finish(transaction)
-	else:
+	elif not quiet:
 		NativeBridge.block_review()
 		var reason := str(result.get("message", result.get("error", "verify")))
 		named["error"] = reason.substr(0, 100)
@@ -275,6 +309,32 @@ func _remember(result: Dictionary) -> void:
 
 class NativeStore extends Node:
 	var _generation := 0
+	## One store request at a time, first in first out, so "finish" never replaces a running request.
+	var _busy := false
+	var _queue: Array = []
+
+	## Requests running plus waiting. Tests read this.
+	func pending_count() -> int:
+		return _queue.size() + (1 if _busy else 0)
+
+	func _acquire() -> void:
+		if not _busy:
+			_busy = true
+			return
+		var ticket := _Ticket.new()
+		_queue.append(ticket)
+		await ticket.go
+
+	func _release() -> void:
+		if _queue.is_empty():
+			_busy = false
+			return
+		var next: _Ticket = _queue.pop_front()
+		next.go.emit()
+
+	class _Ticket:
+		extends RefCounted
+		signal go
 
 	func load_prices() -> Dictionary:
 		var payload := await _request("products", {}, Billing.PRICE_TIMEOUT)
@@ -313,13 +373,29 @@ class NativeStore extends Node:
 	func restore() -> Dictionary:
 		var payload := await _request("restore", {}, Billing.SHEET_TIMEOUT)
 		if str(payload.get("status", "")) != "ok":
-			return {"ok": false, "error": str(payload.get("status", "error"))}
+			var failed := payload.duplicate()
+			failed["ok"] = false
+			failed["error"] = str(payload.get("status", "error"))
+			if str(failed.get("stage", "")) == "":
+				failed["stage"] = "restore"
+			if str(failed.get("message", "")) == "":
+				failed["message"] = "restore returned " + str(failed.error)
+			return failed
 		return {"ok": true, "receipts": payload.get("receipts", [])}
 
 	func finish(transaction_id: String) -> void:
-		NativeBridge.billing_request("finish", {"transactionId": transaction_id})
+		await _request("finish", {"transactionId": transaction_id}, Billing.PRICE_TIMEOUT)
+
+	func offer() -> void:
+		await _request("offer", {}, Billing.SHEET_TIMEOUT)
 
 	func _request(action: String, extra: Dictionary = {}, timeout: float = Billing.PRICE_TIMEOUT) -> Dictionary:
+		await _acquire()
+		var payload := await _send(action, extra, timeout)
+		_release()
+		return payload
+
+	func _send(action: String, extra: Dictionary, timeout: float) -> Dictionary:
 		# A lambda captures bool and Dictionary by value. The reply object is shared,
 		# so the signal can finish this wait instead of leaving it to time out.
 		var reply := _Reply.new()
