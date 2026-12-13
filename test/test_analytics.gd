@@ -852,8 +852,9 @@ func test_restore_result_is_restored_empty_or_failed() -> void:
 	(main.find_child("RestoreButton", true, false) as Button).pressed.emit()
 	await _frames(6)
 	_assert_event("restore_result", {"result": "restored"})
-	_assert_event("purchase_granted", {"product": Billing.CREDIT, "product_id": Billing.CREDIT})
-	_assert_event("purchase", {"product": Billing.CREDIT, "product_id": Billing.CREDIT})
+	_assert_event("restore_granted", {"product": Billing.CREDIT, "product_id": Billing.CREDIT, "revoked": false})
+	assert_eq(_event_count("purchase"), 0, "a restore is not a sale")
+	assert_eq(_event_count("purchase_granted"), 0)
 	main.queue_free()
 	Billing.prices = {}
 	Billing.price_state = "idle"
