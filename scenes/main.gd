@@ -46,12 +46,13 @@ func _ready() -> void:
 	api = ApiClient.new()
 	add_child(api)
 	_back.pressed.connect(back)
-	_settings.pressed.connect(func() -> void: go("settings"))
+	_settings.pressed.connect(_open_settings)
 	get_viewport().size_changed.connect(_apply_safe_area)
 	_apply_safe_area()
 	apply_text_size()
 	go("home" if Profile.onboarded else "onboarding", {}, true)
-	if OS.has_feature("android") or OS.get_name() == "Android":
+	# Both stores: re-check what this install owns at launch, quietly.
+	if OS.has_feature("android") or OS.get_name() == "Android" or OS.has_feature("ios"):
 		Billing.recover_owned(api)
 
 
@@ -71,13 +72,33 @@ func _show_review_card() -> void:
 
 
 func _notification(what: int) -> void:
-	if what == NOTIFICATION_WM_GO_BACK_REQUEST:
+	if what == NOTIFICATION_APPLICATION_RESUMED and is_node_ready():
+		Billing.check_store_updates(api)
+	elif what == NOTIFICATION_WM_GO_BACK_REQUEST:
 		if _stack.size() > 1:
 			back()
 		else:
 			get_tree().quit()
 	elif what == NOTIFICATION_TRANSLATION_CHANGED and is_node_ready():
 		_refresh_header()
+
+
+## One Settings screen at most. A second tap goes back to the open one.
+func _open_settings() -> void:
+	if "settings" in _stack.map(func(screen: Screen) -> String: return screen_key(screen)):
+		var steps := _stack.size()
+		while screen_key(current()) != "settings" and steps > 0:
+			steps -= 1
+			back()
+		return
+	go("settings")
+
+
+## The router name for analytics, even when Godot had to rename a node.
+static func screen_key(screen: Node) -> String:
+	if screen == null:
+		return ""
+	return str(screen.get_meta("screen_key", screen.name))
 
 
 func current() -> Screen:
@@ -102,6 +123,7 @@ func go(screen_name: String, params: Dictionary = {}, reset: bool = false) -> Sc
 	var packed: PackedScene = load(SCREENS[screen_name])
 	var screen: Screen = packed.instantiate()
 	screen.name = screen_name
+	screen.set_meta("screen_key", screen_name)
 	screen.router = self
 	screen.params = params.duplicate(true)
 	_host.add_child(screen)
@@ -115,6 +137,8 @@ func go(screen_name: String, params: Dictionary = {}, reset: bool = false) -> Sc
 func replace(screen_name: String, params: Dictionary = {}) -> Screen:
 	if not _stack.is_empty():
 		var top: Screen = _stack.pop_back()
+		if top.get_parent():
+			top.get_parent().remove_child(top)
 		top.queue_free()
 	return go(screen_name, params)
 
@@ -128,11 +152,13 @@ func back() -> void:
 	if leaving.has_method("on_back") and leaving.on_back():
 		return
 	var top: Screen = _stack.pop_back()
+	if top.get_parent():
+		top.get_parent().remove_child(top)
 	top.queue_free()
 	current().visible = true
 	current().resumed()
 	_refresh_header()
-	_log_screen(current().name)
+	_log_screen(screen_key(current()))
 
 
 ## Pops screens until `screen_name` is on top. Returns false when it is not in the stack.

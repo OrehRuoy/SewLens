@@ -78,7 +78,8 @@ func _render() -> void:
 
 	page.add_child(_gap())
 	page.add_child(UI.section(tr("section_purchases")))
-	var patterns := UI.list_row(tr("btn_get_unlimited"), "star")
+	# Owners see Restore Purchases here, not an offer to buy Unlimited again.
+	var patterns := UI.list_row(tr("btn_restore") if Billing.has_unlimited() else tr("btn_get_unlimited"), "star")
 	patterns.name = "PatternsButton"
 	patterns.pressed.connect(func() -> void: router.go("paywall", {"source": "settings"}))
 	var purchase_rows: Array = [patterns]

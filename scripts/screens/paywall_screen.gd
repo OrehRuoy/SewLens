@@ -14,6 +14,11 @@ func shows_back() -> bool:
 	return true
 
 
+## Settings opens this screen, so the header gear stays hidden here. No Settings-Paywall loops.
+func shows_settings() -> bool:
+	return false
+
+
 func enter(params: Dictionary) -> void:
 	var source := str(params.get("source", ""))
 	NativeBridge.log_event("paywall_shown", {"source": source})
@@ -115,7 +120,7 @@ func enter(params: Dictionary) -> void:
 	if OS.has_feature("ios"):
 		var offer := UI.flat_button(tr("btn_offer_code"), "TextLink")
 		offer.name = "OfferButton"
-		offer.pressed.connect(func() -> void: NativeBridge.billing_request("offer"))
+		offer.pressed.connect(func() -> void: Billing.present_offer())
 		promo.add_child(offer)
 	page.add_child(UI.card_panel(promo))
 
@@ -209,8 +214,9 @@ func _refresh() -> void:
 		balance.text = balance_text
 		balance.visible = balance_text != ""
 	var entitlement := find_child("Entitlement", true, false) as Label
+	var owned := Billing.has_unlimited()
 	var text := ""
-	if Billing.unlimited:
+	if owned:
 		text = tr("pay_status_unlimited")
 	elif Billing.credits > 0:
 		text = tr("pay_status_credits") % Billing.credits
@@ -218,9 +224,12 @@ func _refresh() -> void:
 		text = tr("pay_status_used")
 	entitlement.text = text
 	entitlement.visible = text != ""
-	var unlimited_buy := find_child("BuyUnlimited", true, false) as Button
-	if Billing.unlimited:
-		unlimited_buy.disabled = true
+	# Owners keep the saved flag after a relaunch, so neither Buy button invites a second purchase.
+	if owned:
+		for node_name in ["BuyUnlimited", "BuyCredit"]:
+			var buy := find_child(node_name, true, false) as Button
+			if buy:
+				buy.disabled = true
 
 
 ## Hidden on the unused free pattern when nothing has been bought.
@@ -269,7 +278,7 @@ func _restore() -> void:
 		_note("pay_nothing")
 	elif result.get("ok", false):
 		NativeBridge.log_event("restore_result", {"result": "restored"})
-		_done("pay_restored" if Billing.unlimited or Billing.credits > 0 else "pay_revoked")
+		_done("pay_restored" if Billing.has_unlimited() or Billing.credits > 0 else "pay_revoked")
 	else:
 		NativeBridge.log_event("restore_result", {"result": "failed"})
 		_fail(result)

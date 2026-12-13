@@ -63,15 +63,21 @@ func _start() -> void:
 	var result: Dictionary = await router.api.pick_design(bytes, UI.mime_for(path))
 	var duration := Time.get_ticks_msec() - started
 	if not result.get("ok", false):
+		var kind := str(result.get("error", ""))
 		NativeBridge.log_event("photo_design_result", {
 			"result": "error",
 			"duration_ms": duration,
-			"error": str(result.get("error", "")),
+			"error": kind,
+			"reason": kind,
+			"code": int(result.get("code", 0)),
 		})
 		if not is_inside_tree():
 			return
 		_set_busy(false)
-		show_error(_error, API_ERRORS.get(str(result.get("error", "")), "err_api_server"))
+		show_error(_error, API_ERRORS.get(kind, "err_api_server"))
+		# Out of patterns with nothing bought: show the options instead of a dead end.
+		if kind == "limit" and not Billing.has_unlimited() and Billing.pattern_credits() <= 0:
+			router.go("paywall", {"source": "photo_limit"})
 		return
 	var design := str(result.get("design", ""))
 	if design != "" and DesignCatalog.has_design(design):

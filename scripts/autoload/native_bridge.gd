@@ -285,12 +285,20 @@ func open_url(url: String) -> void:
 ## StoreKit 2 on iOS and Play Billing on Android. Emits billing_finished.
 ## Desktop and a plugin without billing methods finish as unavailable.
 func billing_request(action: String, extra: Dictionary = {}) -> void:
-	if hold_billing_for_test and action != "finish":
+	if hold_billing_for_test:
 		_pending_action = "billing"
 		billing_trace = {}
 		return
-	if action != "finish" and is_busy():
-		billing_finished.emit({"status": "error", "action": action})
+	if is_busy():
+		# Billing.NativeStore queues store requests, so this is a photo, share or print still open.
+		billing_finished.emit({
+			"status": "error",
+			"action": action,
+			"stage": "busy",
+			"platform": analytics_platform(),
+			"responseCode": "busy",
+			"message": "another native request is still open: %s" % _pending_action,
+		})
 		return
 	_pending_action = "billing"
 	billing_trace = {}

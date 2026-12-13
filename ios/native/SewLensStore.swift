@@ -37,12 +37,39 @@ enum SewLensStore {
     /// Held until Product.products returns, so the request is not dropped when the poll returns.
     private static var active: Task<Void, Never>?
     private static var busy = false
+    /// Transaction.updates delivers refunds, Ask to Buy approvals and purchases made on
+    /// another device while the app runs. GDScript re-checks ownership when it sees the file.
+    private static var updates: Task<Void, Never>?
+    private static let updateFileName = "sewlens_store_update.json"
 
     static func boot() {
         let bundle = Bundle.main.bundleIdentifier ?? ""
         NSLog("SewLens StoreKit boot bundle=%@", bundle)
         writeBoot(bundle)
+        listenForUpdates()
         kick()
+    }
+
+    static func listenForUpdates() {
+        if updates != nil { return }
+        updates = Task.detached {
+            for await result in Transaction.updates {
+                guard case .verified(let transaction) = result else { continue }
+                let product = transaction.productID
+                if product != sewlensCredit && product != sewlensUnlimited { continue }
+                await MainActor.run { SewLensStore.noteUpdate(product) }
+            }
+        }
+    }
+
+    static func noteUpdate(_ product: String) {
+        let docs = NSSearchPathForDirectoriesInDomains(.documentDirectory, .userDomainMask, true).first ?? ""
+        guard !docs.isEmpty else { return }
+        let path = (docs as NSString).appendingPathComponent(updateFileName)
+        let payload: [String: Any] = ["productId": product, "at": Date().timeIntervalSince1970]
+        guard let data = try? JSONSerialization.data(withJSONObject: payload) else { return }
+        FileManager.default.createFile(atPath: path, contents: data)
+        NSLog("SewLens StoreKit update %@", product)
     }
 
     static func kick() {
