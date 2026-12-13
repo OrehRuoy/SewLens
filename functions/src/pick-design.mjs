@@ -4,7 +4,7 @@ import { createGeminiClient, FLASH_LITE_MODEL, FLASH_MODEL } from './gemini.mjs'
 import { detectLanguage } from './language.mjs'
 import { translate } from './labels.mjs'
 import { buildPickPrompt, responseSchema } from './prompt.mjs'
-import { assertInstallId, assertPatternAllowed, QuotaError } from './quota.mjs'
+import { assertInstallId, assertPhotoAllowed, QuotaError } from './quota.mjs'
 import { normalizeLocale } from './units.mjs'
 
 const CLOSEST_BELOW = 0.6
@@ -119,7 +119,7 @@ export async function pickDesign(input, runtime = {}) {
   const store = runtime.store
   if (!store) throw new PickInputError('quota store is required')
   try {
-    await assertPatternAllowed(store, installId)
+    await assertPhotoAllowed(store, installId)
   } catch (error) {
     if (error instanceof QuotaError) throw new QuotaError(translate(locale, 'ui.rateLimited'))
     throw error

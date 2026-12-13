@@ -114,3 +114,15 @@ export async function assertPatternAllowed(store, installId) {
   const count = await store.count(installId)
   if (count >= FREE_PATTERN_CAP) throw new QuotaError('free pattern already used')
 }
+
+/**
+ * Photo matching consumes nothing, so it follows the same entitlement as drafting:
+ * allowed while the free pattern is unused, or with Unlimited, or with an unspent credit.
+ */
+export async function assertPhotoAllowed(store, installId) {
+  const entitlement = await store.entitlement(installId)
+  if (entitlement?.unlimited === true) return
+  if ((Number(entitlement?.credits) || 0) > 0) return
+  if ((Number(entitlement?.patternCount) || 0) < FREE_PATTERN_CAP) return
+  throw new QuotaError('free pattern already used')
+}

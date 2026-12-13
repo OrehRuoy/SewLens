@@ -368,6 +368,52 @@ function partPhrase(locale, name) {
   return translate(languageOf(locale), `parts.${token}`)
 }
 
+/**
+ * A part title as the app's piece list shows it (pieceLabel): the first part word plus any
+ * inside/outside/above/below qualifier. Used for declared FreeSewing part ids and for ids
+ * with a qualifier, so "frontOutsideAbove" is not left in English and "frontInside" is not
+ * shortened to "Side". Other ids keep the older ends-with match.
+ */
+function partTitle(locale, name, namespace = '') {
+  const tail = String(name).split('.').pop() || ''
+  if (!tail || /\s/.test(tail)) return ''
+  const lower = tail.toLowerCase()
+  const declared = Boolean(namespace && freesewingDesigns[namespace]?.p?.[tail])
+  const qualified = PART_QUALIFIERS.some((word) => lower.includes(word))
+  if ((declared || qualified) && PART_TOKENS.some((token) => lower.includes(token))) {
+    return pieceLabel(languageOf(locale), tail)
+  }
+  return partPhrase(locale, tail)
+}
+
+/** Whole FreeSewing strings that some designs print as literal English text. */
+const LITERAL_PARTS = {
+  'Front Panel': 'frontPanel',
+  'Back Panel': 'backPanel',
+  'Back Strap': 'backStrap',
+}
+
+const LITERAL_TEXT = {
+  'pocket opening (do not cut)': {
+    en: 'Pocket opening (do not cut)',
+    de: 'Tascheneingriff (nicht zuschneiden)',
+    fr: 'Ouverture de poche (ne pas couper)',
+    es: 'Abertura del bolsillo (no cortar)',
+    'pt-BR': 'Abertura do bolso (não cortar)',
+    ja: 'ポケット口（裁断しない）',
+    it: 'Apertura tasca (non tagliare)',
+    nl: 'Zakopening (niet knippen)',
+  },
+}
+
+function literalPhrase(locale, text) {
+  const trimmed = String(text).trim()
+  if (LITERAL_PARTS[trimmed]) return pieceLabel(languageOf(locale), LITERAL_PARTS[trimmed])
+  const table = LITERAL_TEXT[trimmed]
+  if (table) return table[languageOf(locale)] || table.en
+  return ''
+}
+
 const MARKS = {
   en: { foldHere: 'Fold here' },
   de: { foldHere: 'Hier falten' },
@@ -432,7 +478,7 @@ function designPhrase(namespace, key) {
 
 function phraseFor(locale, namespace, key) {
   if (namespace === 'plugin-annotations') return annotationPhrase(locale, key)
-  const part = partPhrase(locale, key)
+  const part = partTitle(locale, key, namespace)
   if (part) return part
   return designPhrase(namespace, key) || humanizeKey(key)
 }
@@ -444,9 +490,11 @@ function phraseFor(locale, namespace, key) {
 export function translatePhrase(locale, text) {
   if (typeof text !== 'string') return text
   if (!text.includes(':')) {
+    const literal = literalPhrase(locale, text)
+    if (literal) return text.replace(text.trim(), literal)
     const trimmed = text.trim()
     if (trimmed && !trimmed.includes(' ')) {
-      const part = partPhrase(locale, trimmed)
+      const part = partTitle(locale, trimmed)
       if (part) return text.replace(trimmed, part)
     }
     for (const token of PART_TOKENS) {

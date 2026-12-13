@@ -124,17 +124,23 @@ describe('pickDesign', () => {
     expect(result.design).toBe('hugo')
   })
 
-  test('a used free pattern is refused and the photo is not stored', async () => {
+  function teaganClient() {
+    return clientReturning({ design: 'teagan', unsupported: 'none', confidence: 0.9, options: [], explanation: 'ok' })
+  }
+
+  test('an unused free pattern allows photo matching', async () => {
+    const store = memoryQuotaStore()
+    const client = teaganClient()
+    const result = await pickDesign({ photo: PHOTO, locale: 'de', installId: INSTALL }, runtime(client, { store }))
+    expect(result.design).toBe('teagan')
+    expect(client.calls).toHaveLength(1)
+  })
+
+  test('a used free pattern with nothing bought is refused and the photo is not stored', async () => {
     const store = memoryQuotaStore()
     await store.reserve(INSTALL)
     const logs = []
-    const client = clientReturning({
-      design: 'teagan',
-      unsupported: 'none',
-      confidence: 0.9,
-      options: [],
-      explanation: 'nope',
-    })
+    const client = teaganClient()
     await expect(
       pickDesign(
         { photo: PHOTO, locale: 'de', installId: INSTALL },
@@ -144,6 +150,29 @@ describe('pickDesign', () => {
     expect(client.calls).toHaveLength(0)
     expect(JSON.stringify(store.snapshot())).not.toContain(PHOTO.data)
     expect(logs).toHaveLength(0)
+  })
+
+  test('a used free pattern with Unlimited still allows photo matching', async () => {
+    const store = memoryQuotaStore()
+    await store.reserve(INSTALL)
+    await store.grant(INSTALL, { transactionId: 'tx-unlimited', productId: 'orehruoy.sewlens.unlimited' })
+    const client = teaganClient()
+    const result = await pickDesign({ photo: PHOTO, locale: 'de', installId: INSTALL }, runtime(client, { store }))
+    expect(result.design).toBe('teagan')
+    expect(client.calls).toHaveLength(1)
+  })
+
+  test('a used free pattern with a credit allows photo matching without spending the credit', async () => {
+    const store = memoryQuotaStore()
+    await store.reserve(INSTALL)
+    await store.grant(INSTALL, { transactionId: 'tx-credit', productId: 'orehruoy.sewlens.credit' })
+    const client = teaganClient()
+    const result = await pickDesign({ photo: PHOTO, locale: 'de', installId: INSTALL }, runtime(client, { store }))
+    expect(result.design).toBe('teagan')
+    expect(client.calls).toHaveLength(1)
+    const entitlement = await store.entitlement(INSTALL)
+    expect(entitlement.credits).toBe(1)
+    expect(entitlement.patternCount).toBe(1)
   })
 
   test('App Check and a photo are required', async () => {
