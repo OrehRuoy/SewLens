@@ -13,7 +13,12 @@ class PriceStore:
 	func load_prices() -> Dictionary:
 		if not ok:
 			return {"ok": false, "error": "unavailable"}
-		return {"ok": true, "prices": {"orehruoy.sewlens.credit": "R$ 14,90", "orehruoy.sewlens.unlimited": "R$ 119,90"}}
+		return {"ok": true, "prices": {
+			"orehruoy.sewlens.credit": "R$ 14,90",
+			"orehruoy.sewlens.pack3": "R$ 34,90",
+			"orehruoy.sewlens.pack5": "R$ 49,90",
+			"orehruoy.sewlens.unlimited": "R$ 119,90",
+		}}
 
 	func purchase(_product_id: String) -> Dictionary:
 		return {"ok": false, "error": "cancelled"}
@@ -60,8 +65,12 @@ func test_prices_fill_in_from_the_store() -> void:
 	Fixture.open(main, ["paywall", {}])
 	await _frames(2)
 	assert_eq((main.find_child("CreditPrice", true, false) as Label).text, "R$ 14,90")
+	assert_eq((main.find_child("Pack3Price", true, false) as Label).text, "R$ 34,90")
+	assert_eq((main.find_child("Pack5Price", true, false) as Label).text, "R$ 49,90")
 	assert_eq((main.find_child("UnlimitedPrice", true, false) as Label).text, "R$ 119,90")
 	assert_false((main.find_child("BuyCredit", true, false) as Button).disabled)
+	assert_false((main.find_child("BuyPack3", true, false) as Button).disabled)
+	assert_false((main.find_child("BuyPack5", true, false) as Button).disabled)
 	assert_false((main.find_child("PricesFailed", true, false) as Control).visible)
 	assert_has(Fixture.visible_texts(main), "Pay once. No subscription.")
 	main.queue_free()
@@ -84,13 +93,15 @@ func test_a_parsed_ios_result_fills_both_prices_and_enables_buy() -> void:
 		"platform": "ios",
 		"responseCode": "0",
 		"message": "",
-		"productCount": 2,
+		"productCount": 4,
 		"bundleId": "com.sewlens.app",
 		"productIds": [],
 		"invalidProductIds": [],
-		"validProductIds": ["orehruoy.sewlens.credit", "orehruoy.sewlens.unlimited"],
+		"validProductIds": ["orehruoy.sewlens.credit", "orehruoy.sewlens.pack3", "orehruoy.sewlens.pack5", "orehruoy.sewlens.unlimited"],
 		"prices": {
 			"orehruoy.sewlens.credit": "$4.99",
+			"orehruoy.sewlens.pack3": "$11.99",
+			"orehruoy.sewlens.pack5": "$16.99",
 			"orehruoy.sewlens.unlimited": "$39.99",
 		},
 	})
@@ -98,8 +109,12 @@ func test_a_parsed_ios_result_fills_both_prices_and_enables_buy() -> void:
 	assert_lt(Time.get_ticks_msec() - started, 2000)
 	assert_eq(Billing.price_state, "ready")
 	assert_eq((main.find_child("CreditPrice", true, false) as Label).text, "$4.99")
+	assert_eq((main.find_child("Pack3Price", true, false) as Label).text, "$11.99")
+	assert_eq((main.find_child("Pack5Price", true, false) as Label).text, "$16.99")
 	assert_eq((main.find_child("UnlimitedPrice", true, false) as Label).text, "$39.99")
 	assert_false((main.find_child("BuyCredit", true, false) as Button).disabled)
+	assert_false((main.find_child("BuyPack3", true, false) as Button).disabled)
+	assert_false((main.find_child("BuyPack5", true, false) as Button).disabled)
 	assert_false((main.find_child("BuyUnlimited", true, false) as Button).disabled)
 	assert_false((main.find_child("PricesFailed", true, false) as Control).visible)
 	assert_false(Billing.price_diagnostic.contains("timeout"))

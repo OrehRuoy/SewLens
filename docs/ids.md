@@ -27,6 +27,8 @@ Store title: SewLens: Sewing Pattern Maker
 Created in App Store Connect and Play Console in a later step. Do not submit them yet.
 
 - Per-pattern credit (consumable): `orehruoy.sewlens.credit`
+- 3-pattern credit pack (consumable): `orehruoy.sewlens.pack3`
+- 5-pattern credit pack (consumable): `orehruoy.sewlens.pack5`
 - Unlimited unlock (non-consumable): `orehruoy.sewlens.unlimited`
 
 ## Firebase

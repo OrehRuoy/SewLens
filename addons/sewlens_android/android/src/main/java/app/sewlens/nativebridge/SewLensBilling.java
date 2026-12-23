@@ -40,6 +40,8 @@ import java.util.concurrent.atomic.AtomicInteger;
  */
 final class SewLensBilling implements PurchasesUpdatedListener {
     static final String CREDIT = "orehruoy.sewlens.credit";
+    static final String PACK3 = "orehruoy.sewlens.pack3";
+    static final String PACK5 = "orehruoy.sewlens.pack5";
     static final String UNLIMITED = "orehruoy.sewlens.unlimited";
 
     interface Listener {
@@ -48,7 +50,7 @@ final class SewLensBilling implements PurchasesUpdatedListener {
 
     private static final String TAG = "SEWLENS_BILLING";
     private static final String BILLING_ACTION = "com.android.vending.billing.InAppBillingService.BIND";
-    private static final long SETUP_TIMEOUT_MS = 15_000L;
+    private static final long SETUP_TIMEOUT_MS = 30_000L;
     private final Listener listener;
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
     private final AtomicInteger setupToken = new AtomicInteger();
@@ -94,7 +96,7 @@ final class SewLensBilling implements PurchasesUpdatedListener {
                     }
                     JSONArray rows = new JSONArray();
                     for (Purchase purchase : purchases) {
-                        if (purchase.getPurchaseState() != Purchase.PurchaseState.PURCHASED) {
+                        if (purchase.getPurchaseState() != Purchase.PurchaseState.PURCHASED || !hasKnownProduct(purchase)) {
                             continue;
                         }
                         rows.put(purchaseJson(purchase));
@@ -266,10 +268,11 @@ final class SewLensBilling implements PurchasesUpdatedListener {
             return;
         }
         emitProgress("querying", "queryProductDetailsAsync");
-        Log.i(TAG, "Play Billing connected; querying INAPP " + CREDIT + ", " + UNLIMITED);
+        Log.i(TAG, "Play Billing connected; querying INAPP " + CREDIT + ", " + PACK3 + ", " + PACK5 + ", " + UNLIMITED);
         List<QueryProductDetailsParams.Product> list = new ArrayList<>();
-        list.add(product(CREDIT));
-        list.add(product(UNLIMITED));
+        for (String id : requestedIds()) {
+            list.add(product(id));
+        }
         QueryProductDetailsParams params = QueryProductDetailsParams.newBuilder().setProductList(list).build();
         client.queryProductDetailsAsync(params, (BillingResult result, QueryProductDetailsResult queryResult) -> {
             logResult("queryProductDetails", result);
@@ -360,7 +363,7 @@ final class SewLensBilling implements PurchasesUpdatedListener {
                             if (purchase.getPurchaseState() != Purchase.PurchaseState.PURCHASED) {
                                 continue;
                             }
-                            if (purchase.getProducts().contains(CREDIT) || purchase.getProducts().contains(UNLIMITED)) {
+                            if (hasKnownProduct(purchase)) {
                                 emit(purchaseJson(purchase).toString());
                                 return;
                             }
@@ -376,12 +379,37 @@ final class SewLensBilling implements PurchasesUpdatedListener {
      */
     private void settle(Purchase purchase) {
         String token = purchase.getPurchaseToken();
-        boolean credit = purchase.getProducts().contains(CREDIT);
-        if (credit) {
+        if (hasConsumable(purchase)) {
             client.consumeAsync(ConsumeParams.newBuilder().setPurchaseToken(token).build(), (result, out) -> emit(status("ok")));
         } else {
             client.acknowledgePurchase(AcknowledgePurchaseParams.newBuilder().setPurchaseToken(token).build(), result -> emit(status("ok")));
         }
+    }
+
+    private static boolean isConsumable(String productId) {
+        return CREDIT.equals(productId) || PACK3.equals(productId) || PACK5.equals(productId);
+    }
+
+    private static boolean isKnownProduct(String productId) {
+        return isConsumable(productId) || UNLIMITED.equals(productId);
+    }
+
+    private static boolean hasConsumable(Purchase purchase) {
+        for (String productId : purchase.getProducts()) {
+            if (isConsumable(productId)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static boolean hasKnownProduct(Purchase purchase) {
+        for (String productId : purchase.getProducts()) {
+            if (isKnownProduct(productId)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private static int visibleBillingServices(Activity activity) {
@@ -449,6 +477,8 @@ final class SewLensBilling implements PurchasesUpdatedListener {
     private static List<String> requestedIds() {
         List<String> ids = new ArrayList<>();
         ids.add(CREDIT);
+        ids.add(PACK3);
+        ids.add(PACK5);
         ids.add(UNLIMITED);
         return ids;
     }

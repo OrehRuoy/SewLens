@@ -18,6 +18,8 @@ class SampleStore:
 	extends RefCounted
 	var prices := {
 		"orehruoy.sewlens.credit": "$2.99",
+		"orehruoy.sewlens.pack3": "$6.99",
+		"orehruoy.sewlens.pack5": "$9.99",
 		"orehruoy.sewlens.unlimited": "$24.99",
 	}
 

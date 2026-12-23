@@ -352,7 +352,7 @@ func billing_request(action: String, extra: Dictionary = {}) -> void:
 				"responseCode": "native_missing",
 				"message": "waiting for SewLensStore" if boot.is_empty() else "poller booted, waiting for the request to be read",
 				"bundleId": str(boot.get("bundleId", "")),
-				"productIds": ["orehruoy.sewlens.credit", "orehruoy.sewlens.unlimited"],
+				"productIds": Billing.ALL_PRODUCTS.duplicate(),
 				"productCount": 0,
 			}
 			print("SewLens billing ios %s" % JSON.stringify(billing_trace))
@@ -422,7 +422,7 @@ func _plugin_missing(reason: String) -> Dictionary:
 		"platform": "android",
 		"responseCode": "plugin_missing",
 		"message": reason,
-		"productIds": ["orehruoy.sewlens.credit", "orehruoy.sewlens.unlimited"],
+		"productIds": Billing.ALL_PRODUCTS.duplicate(),
 		"productCount": 0,
 	}
 
@@ -638,7 +638,7 @@ func _fail_ios_request() -> void:
 			stage = "native_missing" if _ios_action == "products" else "timeout"
 			payload["stage"] = stage
 		if _ios_action == "products":
-			payload["productIds"] = payload.get("productIds", ["orehruoy.sewlens.credit", "orehruoy.sewlens.unlimited"])
+			payload["productIds"] = payload.get("productIds", Billing.ALL_PRODUCTS.duplicate())
 			payload["productCount"] = int(payload.get("productCount", 0))
 			if stage == "native_missing":
 				var boot := _ios_boot()

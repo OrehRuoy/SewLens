@@ -8,6 +8,8 @@ const DEFAULT_PATH := "user://profile.json"
 const UNIT_CHOICES := ["", "cm", "inch"]
 const PAPER_CHOICES := ["", "A4", "Letter"]
 const LANGUAGE_CHOICES := ["", "en", "de", "fr", "es", "pt_BR", "ja", "it", "nl"]
+const SIZE_FITS := ["women", "men"]
+const SIZE_LABELS := ["XS", "S", "M", "L", "XL", "2XL"]
 
 var path := DEFAULT_PATH
 var measurements: Dictionary = {}
@@ -16,6 +18,9 @@ var units_override := ""
 var paper_override := ""
 var language_override := ""
 var large_text := false
+var use_exact_measurements := false
+var size_fit := "women"
+var size_label := "M"
 var successful_patterns := 0
 ## Last balance the server confirmed. Only used to point people to the purchase
 ## screen; the server still decides whether a pattern can be drafted.
@@ -42,6 +47,9 @@ func load_profile() -> void:
 	paper_override = ""
 	language_override = ""
 	large_text = false
+	use_exact_measurements = false
+	size_fit = "women"
+	size_label = "M"
 	successful_patterns = 0
 	known_credits = 0
 	known_unlimited = false
@@ -76,6 +84,9 @@ func to_dict() -> Dictionary:
 		"paperOverride": paper_override,
 		"languageOverride": language_override,
 		"largeText": large_text,
+		"useExactMeasurements": use_exact_measurements,
+		"sizeFit": size_fit,
+		"sizeLabel": size_label,
 		"successfulPatterns": successful_patterns,
 		"knownCredits": known_credits,
 		"knownUnlimited": known_unlimited,
@@ -114,6 +125,15 @@ func set_language(language: String) -> void:
 
 func set_large_text(enabled: bool) -> void:
 	large_text = enabled
+
+
+func set_use_exact_measurements(enabled: bool) -> void:
+	use_exact_measurements = enabled
+
+
+func set_size_preset(fit: String, label: String) -> void:
+	size_fit = fit if fit in SIZE_FITS else "women"
+	size_label = label if label in SIZE_LABELS else "M"
 
 
 ## At most once for this app version, and not again until 30 days after the last ask.
@@ -210,6 +230,11 @@ func _apply(source: Dictionary) -> void:
 	var language := str(source.get("languageOverride", ""))
 	language_override = language if language in LANGUAGE_CHOICES else ""
 	large_text = bool(source.get("largeText", false))
+	use_exact_measurements = bool(source.get("useExactMeasurements", false))
+	var saved_fit := str(source.get("sizeFit", "women"))
+	size_fit = saved_fit if saved_fit in SIZE_FITS else "women"
+	var saved_label := str(source.get("sizeLabel", "M"))
+	size_label = saved_label if saved_label in SIZE_LABELS else "M"
 	successful_patterns = maxi(0, int(source.get("successfulPatterns", 0)))
 	known_credits = maxi(0, int(source.get("knownCredits", 0)))
 	known_unlimited = bool(source.get("knownUnlimited", false))

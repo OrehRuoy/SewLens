@@ -81,6 +81,8 @@ func enter(params: Dictionary) -> void:
 	page.add_child(failed_panel)
 
 	page.add_child(_product("Credit", tr("pay_credit"), tr("pay_credit_kind"), ["pay_credit_point1", "pay_credit_point2"], _buy_credit))
+	page.add_child(_product("Pack3", tr("pay_pack3"), tr("pay_pack3_kind"), ["pay_pack3_point1", "pay_pack3_point2"], _buy_pack3))
+	page.add_child(_product("Pack5", tr("pay_pack5"), tr("pay_pack5_kind"), ["pay_pack5_point1", "pay_pack5_point2"], _buy_pack5))
 	page.add_child(_product("Unlimited", tr("pay_unlimited"), tr("pay_unlimited_kind"), ["pay_unlimited_point1", "pay_unlimited_point2", "pay_unlimited_point3"], _buy_unlimited))
 
 	var status := UI.notice_label()
@@ -192,6 +194,8 @@ func _refresh() -> void:
 	if not is_inside_tree():
 		return
 	_price("Credit", Billing.CREDIT)
+	_price("Pack3", Billing.PACK3)
+	_price("Pack5", Billing.PACK5)
 	_price("Unlimited", Billing.UNLIMITED)
 	var state := Billing.price_state
 	(find_child("PriceLoading", true, false) as Control).visible = state == "loading"
@@ -224,9 +228,9 @@ func _refresh() -> void:
 		text = tr("pay_status_used")
 	entitlement.text = text
 	entitlement.visible = text != ""
-	# Owners keep the saved flag after a relaunch, so neither Buy button invites a second purchase.
+	# Owners keep the saved flag after a relaunch, so no Buy button invites a second purchase.
 	if owned:
-		for node_name in ["BuyUnlimited", "BuyCredit"]:
+		for node_name in ["BuyUnlimited", "BuyCredit", "BuyPack3", "BuyPack5"]:
 			var buy := find_child(node_name, true, false) as Button
 			if buy:
 				buy.disabled = true
@@ -255,6 +259,14 @@ func _price(node_name: String, product_id: String) -> void:
 
 func _buy_credit() -> void:
 	await _buy(Billing.CREDIT)
+
+
+func _buy_pack3() -> void:
+	await _buy(Billing.PACK3)
+
+
+func _buy_pack5() -> void:
+	await _buy(Billing.PACK5)
 
 
 func _buy_unlimited() -> void:

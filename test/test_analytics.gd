@@ -120,7 +120,7 @@ func test_paywall_and_billing_errors_are_logged() -> void:
 		"platform": Billing._store_platform(),
 		"response_code": "unavailable",
 		"message": "",
-		"product_ids": "orehruoy.sewlens.credit,orehruoy.sewlens.unlimited",
+		"product_ids": "orehruoy.sewlens.credit,orehruoy.sewlens.pack3,orehruoy.sewlens.pack5,orehruoy.sewlens.unlimited",
 	})
 	main.queue_free()
 	Billing.prices = {}
@@ -578,6 +578,26 @@ func test_design_finder_busy_offers_a_manual_choice_first() -> void:
 	main.queue_free()
 
 
+func test_photo_http_error_shows_design_finder_copy_and_manual_choice() -> void:
+	Profile.photo_consent = true
+	var main := Fixture.make_main(self)
+	main.session = Fixture.session()
+	main.api.pick_retry_delay = 0.0
+	main.api.transport.queue_raw(502, "<html>bad gateway</html>")
+	main.api.transport.queue_raw(502, "<html>bad gateway</html>")
+	main.go("analyze", {"autostart": true}, true)
+	await _frames(6)
+	var manual := main.find_child("ManualButton", true, false) as Button
+	assert_true(manual.visible)
+	assert_eq(manual.text, "Choose a design myself")
+	var found := ""
+	for node in main.find_children("*", "Label", true, false):
+		if str(node.text).begins_with("We couldn't find a match"):
+			found = node.text
+	assert_eq(found, "We couldn't find a match right now. Pick the closest design yourself, or try again.")
+	main.queue_free()
+
+
 func test_licenses_keep_the_english_mit_notice() -> void:
 	Profile.set_language("fr")
 	var main := Fixture.make_main(self)
@@ -927,6 +947,7 @@ func test_photo_design_result_and_design_shown() -> void:
 
 
 func test_continue_asks_only_for_missing_core_keys() -> void:
+	Profile.use_exact_measurements = true
 	var main := Fixture.make_main(self)
 	Profile.measurements = {"chest": 1000.0, "neck": 380.0}
 	main.session = Fixture.session()

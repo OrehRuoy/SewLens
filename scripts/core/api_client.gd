@@ -7,10 +7,12 @@ const INSTALL_PATH := "user://install_id"
 const EMULATOR_BASE := "http://10.0.2.2:5001/sewlens-app/us-central1/"
 const PRODUCTION_BASE := "https://us-central1-sewlens-app.cloudfunctions.net/"
 const PATTERN_DIR := "user://patterns"
+const PICK_RETRY_DELAY := 2.0
 
 var transport: Object
 var install_path := INSTALL_PATH
 var pattern_dir := PATTERN_DIR
+var pick_retry_delay := PICK_RETRY_DELAY
 
 
 func _ready() -> void:
@@ -25,11 +27,16 @@ func _ready() -> void:
 func pick_design(photo: PackedByteArray, mime: String) -> Dictionary:
 	var locale := request_locale()
 	var started := Time.get_ticks_msec()
-	var response := await call_function("pickDesign", {
+	var payload := {
 		"photo": {"mimeType": mime, "data": Marshalls.raw_to_base64(photo)},
 		"locale": locale,
 		"installId": install_id(),
-	})
+	}
+	var response := await call_function("pickDesign", payload)
+	if not response.ok and str(response.get("error", "")) in ["network", "http"]:
+		if pick_retry_delay > 0.0 and is_inside_tree():
+			await get_tree().create_timer(pick_retry_delay).timeout
+		response = await call_function("pickDesign", payload)
 	if not response.ok:
 		return response
 	var result: Dictionary = response.result

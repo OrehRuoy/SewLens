@@ -9,6 +9,8 @@ class MockStore:
 	extends RefCounted
 	var prices := {
 		"orehruoy.sewlens.credit": "2,99 €",
+		"orehruoy.sewlens.pack3": "6,99 €",
+		"orehruoy.sewlens.pack5": "9,99 €",
 		"orehruoy.sewlens.unlimited": "24,99 €",
 	}
 	var purchase_result := {"ok": false, "error": "cancelled"}
@@ -45,6 +47,7 @@ func after_each() -> void:
 	Billing.prices = {}
 	Billing.credits = 0
 	Billing.unlimited = false
+	Billing.retry_delays = Billing.PRICE_RETRY_DELAYS.duplicate()
 	Billing.store = Billing.get_node_or_null("NativeStore")
 	Fixture.restore_profile()
 	TranslationServer.set_locale("en")
@@ -56,11 +59,77 @@ func test_paywall_shows_the_store_price() -> void:
 	await _frames(4)
 	var texts := Fixture.visible_texts(main)
 	assert_has(texts, "2,99 €")
+	assert_has(texts, "6,99 €")
+	assert_has(texts, "9,99 €")
 	assert_has(texts, "24,99 €")
 	assert_has(texts, "Creator code")
+	assert_false((main.find_child("BuyPack3", true, false) as Button).disabled)
+	assert_false((main.find_child("BuyPack5", true, false) as Button).disabled)
 	for text in texts:
 		assert_eq(text.contains("$"), false, text)
 	main.queue_free()
+
+
+func test_pack3_purchase_grants_three_credits_and_finishes() -> void:
+	var main := Fixture.make_main(self)
+	store.purchase_result = {
+		"ok": true,
+		"platform": "android",
+		"productId": Billing.PACK3,
+		"transactionId": "tx-pack3",
+		"purchaseToken": "token-pack3",
+	}
+	main.api.transport.queue_result({"patternCount": 1, "credits": 3, "unlimited": false})
+	Fixture.open(main, ["paywall", {}])
+	await _frames(3)
+	(main.find_child("BuyPack3", true, false) as Button).pressed.emit()
+	await _frames(6)
+	assert_eq(Billing.credits, 3)
+	assert_eq(store.finished, ["tx-pack3"])
+	assert_eq(main.api.transport.last_data().receipt.productId, Billing.PACK3)
+	main.queue_free()
+
+
+func test_price_timeout_retries_twice_and_preserves_cached_prices() -> void:
+	assert_eq(Billing.ANDROID_PRICE_TIMEOUT, 30.0)
+	var flaky := FlakyPriceStore.new()
+	Billing.store = flaky
+	Billing.retry_delays = [0.01, 0.01]
+	Billing.prices = {}
+	Billing.price_state = "idle"
+	flaky.responses = [
+		{"ok": false, "status": "timeout", "error": "timeout", "responseCode": "timeout"},
+		{"ok": false, "status": "timeout", "error": "timeout", "responseCode": "timeout"},
+		{"ok": true, "prices": store.prices},
+	]
+	await Billing.refresh_prices()
+	assert_eq(flaky.calls, 3)
+	assert_eq(Billing.price_state, "ready")
+	assert_eq(Billing.price_text(Billing.PACK5), "9,99 €")
+	# Subsequent transient refresh timeout keeps cached prices instead of wiping them.
+	flaky.calls = 0
+	flaky.responses = [
+		{"ok": false, "status": "timeout", "error": "timeout", "responseCode": "timeout"},
+		{"ok": false, "status": "timeout", "error": "timeout", "responseCode": "timeout"},
+		{"ok": false, "status": "timeout", "error": "timeout", "responseCode": "timeout"},
+	]
+	await Billing.refresh_prices()
+	assert_eq(flaky.calls, 3)
+	assert_eq(Billing.price_state, "ready")
+	assert_eq(Billing.price_text(Billing.CREDIT), "2,99 €")
+	assert_eq(Billing.price_text(Billing.UNLIMITED), "24,99 €")
+
+
+class FlakyPriceStore:
+	extends RefCounted
+	var calls := 0
+	var responses: Array = []
+
+	func load_prices() -> Dictionary:
+		calls += 1
+		if responses.is_empty():
+			return {"ok": false, "status": "timeout", "error": "timeout", "responseCode": "timeout"}
+		return responses.pop_front()
 
 
 func test_free_cap_offers_the_paywall() -> void:

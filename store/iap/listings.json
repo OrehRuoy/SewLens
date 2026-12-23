@@ -16,6 +16,36 @@
       }
     },
     {
+      "id": "orehruoy.sewlens.pack3",
+      "type": "consumable",
+      "priceUsd": "6.99",
+      "listings": {
+        "en": {"name": "3 Pattern Credits", "description": "Unlocks 3 additional patterns."},
+        "de": {"name": "3 Schnittmuster-Guthaben", "description": "Schaltet 3 weitere Schnittmuster frei."},
+        "fr": {"name": "3 crédits de patron", "description": "Débloque 3 patrons supplémentaires."},
+        "es": {"name": "3 créditos de patrón", "description": "Desbloquea 3 patrones adicionales."},
+        "pt-BR": {"name": "3 créditos de molde", "description": "Desbloqueia 3 moldes adicionais."},
+        "ja": {"name": "パターンクレジット 3回分", "description": "追加の型紙を3枚使えるようにします。"},
+        "it": {"name": "3 crediti cartamodello", "description": "Sblocca 3 cartamodelli in più."},
+        "nl": {"name": "3 patroontegoeden", "description": "Ontgrendelt 3 extra patronen."}
+      }
+    },
+    {
+      "id": "orehruoy.sewlens.pack5",
+      "type": "consumable",
+      "priceUsd": "9.99",
+      "listings": {
+        "en": {"name": "5 Pattern Credits", "description": "Unlocks 5 additional patterns."},
+        "de": {"name": "5 Schnittmuster-Guthaben", "description": "Schaltet 5 weitere Schnittmuster frei."},
+        "fr": {"name": "5 crédits de patron", "description": "Débloque 5 patrons supplémentaires."},
+        "es": {"name": "5 créditos de patrón", "description": "Desbloquea 5 patrones adicionales."},
+        "pt-BR": {"name": "5 créditos de molde", "description": "Desbloqueia 5 moldes adicionais."},
+        "ja": {"name": "パターンクレジット 5回分", "description": "追加の型紙を5枚使えるようにします。"},
+        "it": {"name": "5 crediti cartamodello", "description": "Sblocca 5 cartamodelli in più."},
+        "nl": {"name": "5 patroontegoeden", "description": "Ontgrendelt 5 extra patronen."}
+      }
+    },
+    {
       "id": "orehruoy.sewlens.unlimited",
       "type": "non-consumable",
       "priceUsd": "24.99",

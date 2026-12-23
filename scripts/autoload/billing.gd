@@ -3,8 +3,13 @@ extends Node
 ## Tests replace `store`. Prices come from the store and are never hard-coded.
 
 const CREDIT := "orehruoy.sewlens.credit"
+const PACK3 := "orehruoy.sewlens.pack3"
+const PACK5 := "orehruoy.sewlens.pack5"
 const UNLIMITED := "orehruoy.sewlens.unlimited"
+const ALL_PRODUCTS := [CREDIT, PACK3, PACK5, UNLIMITED]
 const PRICE_TIMEOUT := 15.0
+const ANDROID_PRICE_TIMEOUT := 30.0
+const PRICE_RETRY_DELAYS := [2.0, 4.0]
 ## The Play or App Store sheet stays open while the person confirms a purchase.
 const SHEET_TIMEOUT := 600.0
 ## StoreKit writes this file when Transaction.updates delivers a SewLens transaction.
@@ -21,6 +26,9 @@ var price_state := "idle"
 ## Debug builds can show the store's own error. Release exports never do.
 var show_price_diagnostic := true
 var price_diagnostic := ""
+## Retry backoff delays on price-query timeout. Tests may shorten these.
+var retry_delays: Array = PRICE_RETRY_DELAYS.duplicate()
+var _refreshing := false
 ## One billing_error per stage for this app launch. A new launch starts empty.
 var _logged_billing_stages := {}
 
@@ -58,20 +66,48 @@ func has_unlimited() -> bool:
 	return unlimited or Profile.known_unlimited
 
 
+static func price_timeout() -> float:
+	return ANDROID_PRICE_TIMEOUT if _store_platform() == "android" else PRICE_TIMEOUT
+
+
+static func is_timeout(loaded: Dictionary) -> bool:
+	var status := str(loaded.get("status", "")).to_lower()
+	var error := str(loaded.get("error", "")).to_lower()
+	var code := str(loaded.get("responseCode", "")).to_lower()
+	return status == "timeout" or error == "timeout" or code == "timeout"
+
+
 func refresh_prices() -> void:
-	if store == null:
+	if store == null or _refreshing:
 		return
+	_refreshing = true
 	if prices.is_empty():
 		price_diagnostic = ""
 		price_state = "loading"
 		updated.emit()
-	var loaded: Dictionary = await store.load_prices()
-	var got: Dictionary = loaded.get("prices", {}) if loaded.get("ok", false) else {}
-	var invalid := _id_list(loaded.get("unfetchedProductIds", []))
-	if invalid.is_empty():
-		invalid = _id_list(loaded.get("invalidProductIds", []))
-	var none_returned: bool = loaded.has("productCount") and int(loaded.get("productCount", -1)) == 0
-	var failed: bool = got.is_empty() or not invalid.is_empty() or not bool(loaded.get("ok", false)) or none_returned
+	var loaded: Dictionary = {}
+	var got: Dictionary = {}
+	var invalid: Array = []
+	var none_returned := false
+	var failed := true
+	var max_attempts := 1 + retry_delays.size()
+	for attempt in max_attempts:
+		loaded = await store.load_prices()
+		got = loaded.get("prices", {}) if loaded.get("ok", false) else {}
+		invalid = _id_list(loaded.get("unfetchedProductIds", []))
+		if invalid.is_empty():
+			invalid = _id_list(loaded.get("invalidProductIds", []))
+		none_returned = loaded.has("productCount") and int(loaded.get("productCount", -1)) == 0
+		failed = got.is_empty() or not invalid.is_empty() or not bool(loaded.get("ok", false)) or none_returned
+		if not got.is_empty() and not none_returned:
+			break
+		if not is_timeout(loaded) or attempt >= retry_delays.size():
+			break
+		price_diagnostic = diagnostic_line(loaded)
+		updated.emit()
+		var delay := float(retry_delays[attempt])
+		if delay > 0.0 and is_inside_tree():
+			await get_tree().create_timer(delay).timeout
 	if failed:
 		price_diagnostic = diagnostic_line(loaded)
 		_log_billing_error(loaded)
@@ -80,8 +116,12 @@ func refresh_prices() -> void:
 	if not got.is_empty() and not none_returned:
 		prices = got
 		price_state = "ready"
-	elif prices.is_empty():
+	elif not prices.is_empty():
+		# Keep cached store prices visible so a transient refresh timeout never wipes Buy buttons.
+		price_state = "ready"
+	else:
 		price_state = "failed"
+	_refreshing = false
 	updated.emit()
 
 
@@ -200,7 +240,7 @@ func diagnostic_line(loaded: Dictionary) -> String:
 	if invalid == "":
 		invalid = _ids_text(loaded.get("invalidProductIds", []))
 	if invalid == "" and not loaded.get("ok", true):
-		invalid = _ids_text(loaded.get("productIds", [CREDIT, UNLIMITED]))
+		invalid = _ids_text(loaded.get("productIds", ALL_PRODUCTS))
 	var code := str(loaded.get("responseCode", loaded.get("error", loaded.get("status", ""))))
 	var code_name := str(loaded.get("responseName", ""))
 	if code_name != "" and not code.contains(code_name):
@@ -259,7 +299,7 @@ func _log_billing_error(loaded: Dictionary) -> void:
 	if _id_list(ids).is_empty():
 		ids = loaded.get("invalidProductIds", [])
 	if _id_list(ids).is_empty():
-		ids = loaded.get("productIds", [CREDIT, UNLIMITED])
+		ids = loaded.get("productIds", ALL_PRODUCTS)
 	var code = loaded.get("responseCode", loaded.get("error", loaded.get("status", "unavailable")))
 	var message := str(loaded.get("message", loaded.get("error", "")))
 	var params := {
@@ -337,7 +377,7 @@ class NativeStore extends Node:
 		signal go
 
 	func load_prices() -> Dictionary:
-		var payload := await _request("products", {}, Billing.PRICE_TIMEOUT)
+		var payload := await _request("products", {}, Billing.price_timeout())
 		var status := str(payload.get("status", ""))
 		var prices := Billing._store_prices(payload)
 		var result := {
@@ -348,7 +388,7 @@ class NativeStore extends Node:
 			"responseCode": payload.get("responseCode", ""),
 			"responseName": str(payload.get("responseName", "")),
 			"message": str(payload.get("message", "")),
-			"productIds": payload.get("productIds", [Billing.CREDIT, Billing.UNLIMITED]),
+			"productIds": payload.get("productIds", Billing.ALL_PRODUCTS.duplicate()),
 			"unfetchedProductIds": payload.get("unfetchedProductIds", []),
 			"invalidProductIds": payload.get("invalidProductIds", []),
 			"validProductIds": payload.get("validProductIds", []),
@@ -506,7 +546,8 @@ static func timeout_result(action: String, trace: Dictionary) -> Dictionary:
 				if service_note != "":
 					message += " (" + service_note + ")"
 			elif action == "products":
-				message = "timeout after 15s waiting for the store"
+				var wait_seconds := int(ANDROID_PRICE_TIMEOUT if platform == "android" else PRICE_TIMEOUT)
+				message = "timeout after %ds waiting for the store" % wait_seconds
 			else:
 				message = "The store did not respond"
 		elif service_note != "":
@@ -518,7 +559,7 @@ static func timeout_result(action: String, trace: Dictionary) -> Dictionary:
 		"responseCode": code,
 		"responseName": str(trace.get("responseName", "")),
 		"message": message,
-		"productIds": trace.get("productIds", [CREDIT, UNLIMITED]),
+		"productIds": trace.get("productIds", ALL_PRODUCTS.duplicate()),
 		"productCount": int(trace.get("productCount", 0)),
 		"validProductIds": trace.get("validProductIds", []),
 		"unfetchedProductIds": trace.get("unfetchedProductIds", []),

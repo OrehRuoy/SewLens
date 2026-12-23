@@ -2,13 +2,16 @@ import Foundation
 import StoreKit
 import UIKit
 
-// StoreKit 2 for the two SewLens products. GDScript writes the same request
+// StoreKit 2 for the SewLens in-app products. GDScript writes the same request
 // file as the share/photo bridge. This file owns the billing actions and
 // leaves share and photo for SewLensNative.m. Prices are Product.displayPrice.
 
 private let sewlensCredit = "orehruoy.sewlens.credit"
+private let sewlensPack3 = "orehruoy.sewlens.pack3"
+private let sewlensPack5 = "orehruoy.sewlens.pack5"
 private let sewlensUnlimited = "orehruoy.sewlens.unlimited"
-private let sewlensProductIds = [sewlensCredit, sewlensUnlimited]
+private let sewlensProductIds = [sewlensCredit, sewlensPack3, sewlensPack5, sewlensUnlimited]
+private let sewlensProductSet = Set(sewlensProductIds)
 private let sewlensRequestName = "sewlens_native_request.json"
 private let sewlensBilling: Set<String> = ["products", "purchase", "restore", "finish", "offer"]
 
@@ -56,7 +59,7 @@ enum SewLensStore {
             for await result in Transaction.updates {
                 guard case .verified(let transaction) = result else { continue }
                 let product = transaction.productID
-                if product != sewlensCredit && product != sewlensUnlimited { continue }
+                if !sewlensProductSet.contains(product) { continue }
                 await MainActor.run { SewLensStore.noteUpdate(product) }
             }
         }
@@ -208,7 +211,7 @@ enum SewLensStore {
         var receipts: [[String: Any]] = []
         for await result in Transaction.all {
             guard case .verified(let transaction) = result else { continue }
-            if transaction.productID != sewlensCredit && transaction.productID != sewlensUnlimited { continue }
+            if !sewlensProductSet.contains(transaction.productID) { continue }
             receipts.append(receiptFields(transaction, result.jwsRepresentation, "ok"))
         }
         write(request, ["status": "ok", "receipts": receipts])

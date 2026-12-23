@@ -80,12 +80,19 @@ func _render() -> void:
 		reset.pressed.connect(_reset_fit.bind(design))
 		fit.add_child(reset)
 		page.add_child(UI.card_panel(fit))
-	var progress := _core_progress(design)
-	page.add_child(UI.bullet(tr("fmt_measurements_saved") % [progress.saved, progress.total], "tape"))
-	var go_on := UI.button(tr("btn_continue_measure") if not progress.missing.is_empty() else tr("btn_draft"), true)
-	go_on.name = "ContinueButton"
-	go_on.pressed.connect(_continue.bind(design))
-	page.add_child(go_on)
+	if Profile.use_exact_measurements:
+		var progress := _core_progress(design)
+		page.add_child(UI.bullet(tr("fmt_measurements_saved") % [progress.saved, progress.total], "tape"))
+		var go_on := UI.button(tr("btn_continue_measure") if not progress.missing.is_empty() else tr("btn_draft"), true)
+		go_on.name = "ContinueButton"
+		go_on.pressed.connect(_continue.bind(design))
+		page.add_child(go_on)
+	else:
+		page.add_child(_size_picker(design))
+		var go_on := UI.button(tr("btn_draft"), true)
+		go_on.name = "ContinueButton"
+		go_on.pressed.connect(_continue_preset.bind(design))
+		page.add_child(go_on)
 
 
 func _slider_row(design: String, slider: Dictionary) -> Control:
@@ -143,6 +150,80 @@ func _core_progress(design: String) -> Dictionary:
 		else:
 			missing.append(measurement_key)
 	return {"missing": missing, "saved": saved, "total": saved + missing.size()}
+
+
+func _size_picker(design: String) -> Control:
+	var card := UI.card()
+	card.name = "SizeCard"
+	card.add_theme_constant_override("separation", 10)
+	card.add_child(UI.label(tr("size_heading"), "TitleLabel"))
+	var us_note := UI.caption(tr("size_us_note"))
+	us_note.name = "UsSizeNote"
+	card.add_child(us_note)
+	var fit := SizePresets.effective_fit(design, Profile.size_fit)
+	if SizePresets.shows_fit_selector(design):
+		var fit_row := UI.row(8)
+		for choice in SizePresets.FITS:
+			var label_key := "size_fit_women" if choice == "women" else "size_fit_men"
+			var btn := UI.button(tr(label_key), choice == fit)
+			btn.name = "Fit_" + choice
+			btn.pressed.connect(_select_fit.bind(choice))
+			fit_row.add_child(btn)
+		card.add_child(fit_row)
+	var grid := GridContainer.new()
+	grid.columns = 3
+	grid.add_theme_constant_override("h_separation", 8)
+	grid.add_theme_constant_override("v_separation", 8)
+	grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	for size_label in SizePresets.SIZES:
+		var btn := UI.button(size_label, size_label == Profile.size_label)
+		btn.name = "Size_" + size_label
+		btn.autowrap_mode = TextServer.AUTOWRAP_OFF
+		btn.pressed.connect(_select_size.bind(size_label))
+		grid.add_child(btn)
+	card.add_child(grid)
+	var preview := UI.caption(_size_preview_text(design, fit, Profile.size_label))
+	preview.name = "SizePreview"
+	card.add_child(preview)
+	return UI.card_panel(card)
+
+
+func _size_preview_text(design: String, fit: String, size_label: String) -> String:
+	var preset := SizePresets.measurements(fit, size_label)
+	var unit := LocaleService.units()
+	var parts: PackedStringArray = []
+	for key in SizePresets.preview_keys(design):
+		var meas_key := str(key)
+		parts.append("%s %s" % [DesignCatalog.measurement_name(meas_key), Units.format(float(preset[meas_key]), unit, DesignCatalog.kind(meas_key))])
+	return tr("fmt_size_preview") % [size_label, " · ".join(parts)]
+
+
+func _select_fit(fit: String) -> void:
+	Profile.set_size_preset(fit, Profile.size_label)
+	Profile.save()
+	_render()
+
+
+func _select_size(size_label: String) -> void:
+	Profile.set_size_preset(Profile.size_fit, size_label)
+	Profile.save()
+	_render()
+
+
+func _continue_preset(design: String) -> void:
+	var fit := SizePresets.effective_fit(design, Profile.size_fit)
+	var preset := SizePresets.measurements(fit, Profile.size_label)
+	for key in preset:
+		Profile.measurements[key] = float(preset[key])
+	Profile.save()
+	NativeBridge.log_pattern_started(session())
+	NativeBridge.log_event("design_continue_tapped", {
+		"design": design,
+		"missing": 0,
+		"size_fit": fit,
+		"size_label": Profile.size_label,
+	})
+	router.go("draft")
 
 
 func _continue(design: String) -> void:

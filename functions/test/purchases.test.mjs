@@ -1,5 +1,5 @@
 import { playPurchases } from '../src/play.mjs'
-import { CREDIT_PRODUCT, UNLIMITED_PRODUCT } from '../src/products.mjs'
+import { CREDIT_PRODUCT, PACK3_PRODUCT, PACK5_PRODUCT, UNLIMITED_PRODUCT } from '../src/products.mjs'
 import { memoryPromoStore, redeemPromo, verifyPurchase } from '../src/purchases.mjs'
 import { memoryQuotaStore, QuotaError } from '../src/quota.mjs'
 import { ReceiptError, signFixture, verifyReceipt } from '../src/receipts.mjs'
@@ -123,5 +123,58 @@ describe('entitlement rules', () => {
     expect(second.unlimited).toBe(true)
     await expect(redeemPromo({ installId: 'install-other', code: 'CREATOR' }, options)).rejects.toThrow('unknown code')
     expect(JSON.stringify(store.snapshot())).not.toMatch(/photo|receipt|secret/i)
+  })
+
+  test('3-pack grants 3 credits idempotently and spends across 3 patterns', async () => {
+    const store = memoryQuotaStore()
+    await store.reserve(INSTALL, 'brian')
+    const receipt = signed({ productId: PACK3_PRODUCT, transactionId: 'tx-pack3' })
+    const first = await verifyPurchase({ installId: INSTALL, receipt }, runtime(store))
+    const second = await verifyPurchase({ installId: INSTALL, receipt }, runtime(store))
+    expect(first).toEqual({ patternCount: 1, credits: 3, unlimited: false })
+    expect(second).toEqual(first)
+    await store.reserve(INSTALL, 'aaron')
+    expect((await store.entitlement(INSTALL)).credits).toBe(2)
+    await store.release(INSTALL)
+    expect((await store.entitlement(INSTALL)).credits).toBe(3)
+    await store.reserve(INSTALL, 'aaron')
+    await store.reserve(INSTALL, 'hugo')
+    await store.reserve(INSTALL, 'simon')
+    expect((await store.entitlement(INSTALL)).credits).toBe(0)
+    await expect(store.reserve(INSTALL, 'teagan')).rejects.toBeInstanceOf(QuotaError)
+    // Fully spent pack revokes 0 credits
+    await store.revoke(INSTALL, 'tx-pack3')
+    expect((await store.entitlement(INSTALL)).credits).toBe(0)
+  })
+
+  test('5-pack verifies via Play, grants 5 credits, and revokes only remaining credits', async () => {
+    const store = memoryQuotaStore()
+    await store.reserve(INSTALL, 'brian')
+    const receipt = { platform: 'android', productId: PACK5_PRODUCT, purchaseToken: 'token-pack5' }
+    const granted = await verifyPurchase({ installId: INSTALL, receipt }, runtime(store, {
+      play: { async get(productId, token) {
+        expect(productId).toBe(PACK5_PRODUCT)
+        expect(token).toBe('token-pack5')
+        return { purchaseState: 0, orderId: 'GPA.pack5' }
+      } },
+    }))
+    expect(granted).toEqual({ patternCount: 1, credits: 5, unlimited: false })
+    // Unspent 5-pack revokes all 5 credits
+    const afterFullRevoke = await store.revoke(INSTALL, 'GPA.pack5')
+    expect(afterFullRevoke.credits).toBe(0)
+    // Partially spent 3-pack with 1 credit already used revokes 2 without touching another pack
+    await store.grant(INSTALL, { transactionId: 'tx-p3', productId: PACK3_PRODUCT })
+    await store.grant(INSTALL, { transactionId: 'tx-p5', productId: PACK5_PRODUCT })
+    expect((await store.entitlement(INSTALL)).credits).toBe(8)
+    await store.reserve(INSTALL, 'aaron')
+    expect((await store.entitlement(INSTALL)).credits).toBe(7)
+    const afterPartial = await store.revoke(INSTALL, 'tx-p3')
+    expect(afterPartial.credits).toBe(5)
+    // Can still spend all 5 remaining credits from tx-p5
+    for (let i = 0; i < 5; i += 1) {
+      await store.reserve(INSTALL, 'aaron')
+    }
+    expect((await store.entitlement(INSTALL)).credits).toBe(0)
+    await expect(store.reserve(INSTALL, 'aaron')).rejects.toBeInstanceOf(QuotaError)
   })
 })

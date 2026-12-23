@@ -10,7 +10,12 @@ class OwnerStore:
 	var restore_result := {"ok": true, "receipts": []}
 
 	func load_prices() -> Dictionary:
-		return {"ok": true, "prices": {"orehruoy.sewlens.credit": "2,99 €", "orehruoy.sewlens.unlimited": "24,99 €"}}
+		return {"ok": true, "prices": {
+			"orehruoy.sewlens.credit": "2,99 €",
+			"orehruoy.sewlens.pack3": "6,99 €",
+			"orehruoy.sewlens.pack5": "9,99 €",
+			"orehruoy.sewlens.unlimited": "24,99 €",
+		}}
 
 	func purchase(_product_id: String) -> Dictionary:
 		return {"ok": false, "error": "cancelled"}
@@ -103,6 +108,8 @@ func test_owner_paywall_after_relaunch_offers_nothing_to_buy() -> void:
 	await _frames(4)
 	assert_true((main.find_child("BuyUnlimited", true, false) as Button).disabled)
 	assert_true((main.find_child("BuyCredit", true, false) as Button).disabled)
+	assert_true((main.find_child("BuyPack3", true, false) as Button).disabled)
+	assert_true((main.find_child("BuyPack5", true, false) as Button).disabled)
 	assert_has(Fixture.visible_texts(main), "SewLens Unlimited is active on this phone.")
 	assert_false((main.find_child("SettingsButton", true, false) as Button).visible)
 	main.queue_free()

@@ -1,7 +1,7 @@
 import { getApps, initializeApp } from 'firebase-admin/app'
 import { getFirestore, FieldValue } from 'firebase-admin/firestore'
-import { FREE_PATTERN_CAP, QuotaError } from './quota.mjs'
-import { CREDIT_PRODUCT, UNLIMITED_PRODUCT, productKind } from './products.mjs'
+import { FREE_PATTERN_CAP, QuotaError, txRemaining, txTotal } from './quota.mjs'
+import { UNLIMITED_PRODUCT, productCredits, productKind } from './products.mjs'
 
 function database() {
   if (!getApps().length) initializeApp()
@@ -45,10 +45,15 @@ export function firestoreQuotaStore() {
         const data = snap.exists ? snap.data() : {}
         const transactions = transactionsOf(data)
         if (transactions[transactionId]) return entitlementOf(data)
-        transactions[transactionId] = { productId, consumed: false, revoked: false }
         const next = { transactions }
-        if (kind === 'credit') next.credits = (Number(data.credits) || 0) + 1
-        if (kind === 'unlimited') next.unlimited = true
+        if (kind === 'credit') {
+          const amount = productCredits(productId)
+          transactions[transactionId] = { productId, total: amount, remaining: amount, consumed: false, revoked: false }
+          next.credits = (Number(data.credits) || 0) + amount
+        } else {
+          transactions[transactionId] = { productId, consumed: false, revoked: false }
+          next.unlimited = true
+        }
         tx.set(ref, next, { merge: true })
         return entitlementOf({ ...data, ...next })
       })
@@ -61,12 +66,15 @@ export function firestoreQuotaStore() {
         const transactions = transactionsOf(data)
         const row = transactions[transactionId]
         if (!row || row.revoked) return entitlementOf(data)
+        const unspent = txRemaining(row)
         row.revoked = true
         const next = { transactions }
         if (row.productId === UNLIMITED_PRODUCT) {
           next.unlimited = Object.values(transactions).some((item) => item.productId === UNLIMITED_PRODUCT && !item.revoked)
-        } else if (!row.consumed) {
-          next.credits = Math.max(0, (Number(data.credits) || 0) - 1)
+        } else {
+          row.remaining = 0
+          row.consumed = true
+          next.credits = Math.max(0, (Number(data.credits) || 0) - unspent)
         }
         tx.set(ref, next, { merge: true })
         return entitlementOf({ ...data, ...next })
@@ -78,12 +86,12 @@ export function firestoreQuotaStore() {
         const snap = await tx.get(ref)
         const data = snap.exists ? snap.data() : {}
         if (data.unlimited === true) {
-          tx.set(ref, { design, lastGrant: 'unlimited' }, { merge: true })
+          tx.set(ref, { design, lastGrant: 'unlimited', lastGrantTx: FieldValue.delete() }, { merge: true })
           return
         }
         const count = Number(data.patternCount) || 0
         if (count < FREE_PATTERN_CAP) {
-          const next = { patternCount: count + 1, lastGrant: 'free' }
+          const next = { patternCount: count + 1, lastGrant: 'free', lastGrantTx: FieldValue.delete() }
           if (design) next.design = design
           tx.set(ref, next, { merge: true })
           return
@@ -91,11 +99,13 @@ export function firestoreQuotaStore() {
         const transactions = transactionsOf(data)
         const openId = Object.keys(transactions).find((id) => {
           const row = transactions[id]
-          return row.productId === CREDIT_PRODUCT && !row.consumed && !row.revoked
+          return productCredits(row.productId) > 0 && !row.revoked && txRemaining(row) > 0
         })
         if ((Number(data.credits) || 0) > 0 && openId) {
-          transactions[openId] = { ...transactions[openId], consumed: true }
-          const next = { credits: (Number(data.credits) || 0) - 1, transactions, lastGrant: 'credit' }
+          const row = transactions[openId]
+          const nextRemaining = txRemaining(row) - 1
+          transactions[openId] = { ...row, total: txTotal(row), remaining: nextRemaining, consumed: nextRemaining === 0 }
+          const next = { credits: (Number(data.credits) || 0) - 1, transactions, lastGrant: 'credit', lastGrantTx: openId }
           if (design) next.design = design
           tx.set(ref, next, { merge: true })
           return
@@ -117,15 +127,24 @@ export function firestoreQuotaStore() {
         const data = snap.data()
         if (data.lastGrant === 'credit') {
           const transactions = transactionsOf(data)
-          const spentId = Object.keys(transactions).reverse().find((id) => {
-            const row = transactions[id]
-            return row.productId === CREDIT_PRODUCT && row.consumed && !row.revoked
-          })
-          if (spentId) transactions[spentId] = { ...transactions[spentId], consumed: false }
+          let spentId = typeof data.lastGrantTx === 'string' ? data.lastGrantTx : ''
+          const preferred = spentId ? transactions[spentId] : null
+          if (!preferred || preferred.revoked || productCredits(preferred.productId) <= 0 || txRemaining(preferred) >= txTotal(preferred)) {
+            spentId = Object.keys(transactions).reverse().find((id) => {
+              const row = transactions[id]
+              return productCredits(row.productId) > 0 && !row.revoked && txRemaining(row) < txTotal(row)
+            }) || ''
+          }
+          if (spentId) {
+            const row = transactions[spentId]
+            const nextRemaining = Math.min(txTotal(row), txRemaining(row) + 1)
+            transactions[spentId] = { ...row, total: txTotal(row), remaining: nextRemaining, consumed: nextRemaining === 0 }
+          }
           tx.set(ref, {
             credits: (Number(data.credits) || 0) + 1,
             transactions,
             lastGrant: FieldValue.delete(),
+            lastGrantTx: FieldValue.delete(),
           }, { merge: true })
           return
         }
@@ -133,6 +152,7 @@ export function firestoreQuotaStore() {
           tx.set(ref, {
             patternCount: Math.max(0, (Number(data.patternCount) || 0) - 1),
             lastGrant: FieldValue.delete(),
+            lastGrantTx: FieldValue.delete(),
           }, { merge: true })
         }
       })

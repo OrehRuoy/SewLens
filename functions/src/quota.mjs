@@ -1,6 +1,6 @@
 /** One free drafted pattern per install, then a credit or an unlimited unlock. Photos are never written. */
 
-import { CREDIT_PRODUCT, UNLIMITED_PRODUCT, productKind } from './products.mjs'
+import { UNLIMITED_PRODUCT, productCredits, productKind } from './products.mjs'
 
 export const FREE_PATTERN_CAP = 1
 
@@ -9,6 +9,16 @@ export class QuotaError extends Error {
     super(message)
     this.name = 'QuotaError'
   }
+}
+
+export function txTotal(row) {
+  return typeof row?.total === 'number' ? row.total : productCredits(row?.productId)
+}
+
+export function txRemaining(row) {
+  if (!row || row.revoked) return 0
+  if (typeof row.remaining === 'number') return Math.max(0, row.remaining)
+  return row.consumed ? 0 : productCredits(row.productId)
 }
 
 export function assertInstallId(value, errorClass) {
@@ -20,7 +30,7 @@ export function assertInstallId(value, errorClass) {
 }
 
 function blankAccount() {
-  return { credits: 0, unlimited: false, transactions: new Map(), source: '' }
+  return { credits: 0, unlimited: false, transactions: new Map(), source: '', sourceTx: '' }
 }
 
 export function memoryQuotaStore() {
@@ -48,20 +58,28 @@ export function memoryQuotaStore() {
       if (!kind || !transactionId) throw new QuotaError('unknown product')
       const row = account(installId)
       if (row.transactions.has(transactionId)) return entitlementOf(installId)
-      row.transactions.set(transactionId, { productId, consumed: false, revoked: false })
-      if (kind === 'credit') row.credits += 1
-      else row.unlimited = true
+      if (kind === 'credit') {
+        const amount = productCredits(productId)
+        row.transactions.set(transactionId, { productId, total: amount, remaining: amount, consumed: false, revoked: false })
+        row.credits += amount
+      } else {
+        row.transactions.set(transactionId, { productId, consumed: false, revoked: false })
+        row.unlimited = true
+      }
       return entitlementOf(installId)
     },
     async revoke(installId, transactionId) {
       const row = account(installId)
       const tx = row.transactions.get(transactionId)
       if (!tx || tx.revoked) return entitlementOf(installId)
+      const unspent = txRemaining(tx)
       tx.revoked = true
       if (tx.productId === UNLIMITED_PRODUCT) {
         row.unlimited = [...row.transactions.values()].some((item) => item.productId === UNLIMITED_PRODUCT && !item.revoked)
-      } else if (!tx.consumed) {
-        row.credits = Math.max(0, row.credits - 1)
+      } else {
+        tx.remaining = 0
+        tx.consumed = true
+        row.credits = Math.max(0, row.credits - unspent)
       }
       return entitlementOf(installId)
     },
@@ -70,6 +88,7 @@ export function memoryQuotaStore() {
       if (row.unlimited) {
         if (design) designs.set(installId, design)
         row.source = 'unlimited'
+        row.sourceTx = ''
         return
       }
       const count = counts.get(installId) || 0
@@ -77,14 +96,20 @@ export function memoryQuotaStore() {
         counts.set(installId, count + 1)
         if (design) designs.set(installId, design)
         row.source = 'free'
+        row.sourceTx = ''
         return
       }
-      const open = [...row.transactions.values()].find((item) => item.productId === CREDIT_PRODUCT && !item.consumed && !item.revoked)
-      if (row.credits > 0 && open) {
-        open.consumed = true
+      const entry = [...row.transactions.entries()].find(([, item]) => productCredits(item.productId) > 0 && !item.revoked && txRemaining(item) > 0)
+      if (row.credits > 0 && entry) {
+        const [openId, open] = entry
+        const nextRemaining = txRemaining(open) - 1
+        open.total = txTotal(open)
+        open.remaining = nextRemaining
+        open.consumed = nextRemaining === 0
         row.credits -= 1
         if (design) designs.set(installId, design)
         row.source = 'credit'
+        row.sourceTx = openId
         return
       }
       throw new QuotaError('free pattern already used')
@@ -93,11 +118,20 @@ export function memoryQuotaStore() {
       const row = account(installId)
       if (row.source === 'free') counts.set(installId, Math.max(0, (counts.get(installId) || 0) - 1))
       if (row.source === 'credit') {
-        const spent = [...row.transactions.values()].reverse().find((item) => item.productId === CREDIT_PRODUCT && item.consumed && !item.revoked)
-        if (spent) spent.consumed = false
+        let spent = row.sourceTx ? row.transactions.get(row.sourceTx) : null
+        if (!spent || spent.revoked || productCredits(spent.productId) <= 0 || txRemaining(spent) >= txTotal(spent)) {
+          spent = [...row.transactions.values()].reverse().find((item) => productCredits(item.productId) > 0 && !item.revoked && txRemaining(item) < txTotal(item))
+        }
+        if (spent) {
+          const nextRemaining = Math.min(txTotal(spent), txRemaining(spent) + 1)
+          spent.total = txTotal(spent)
+          spent.remaining = nextRemaining
+          spent.consumed = nextRemaining === 0
+        }
         row.credits += 1
       }
       row.source = ''
+      row.sourceTx = ''
     },
     async assertAdjustment(installId, design) {
       const drafted = designs.get(installId)

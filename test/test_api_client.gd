@@ -14,6 +14,7 @@ func before_each() -> void:
 	api.transport = transport
 	api.pattern_dir = PATTERN_DIR
 	api.install_path = INSTALL
+	api.pick_retry_delay = 0.0
 	add_child_autofree(api)
 	TranslationServer.set_locale("de")
 
@@ -66,12 +67,30 @@ func test_callable_errors_map_to_string_keys() -> void:
 func test_network_and_bad_bodies() -> void:
 	var result: Dictionary = await api.pick_design(PackedByteArray([1]), "image/jpeg")
 	assert_eq(result.error, "network", "no reply queued means the request never completed")
+	assert_eq(transport.requests.size(), 2, "pick_design retries once on network error")
+	transport.requests.clear()
+	transport.queue_raw(502, "<html>bad gateway</html>")
 	transport.queue_raw(502, "<html>bad gateway</html>")
 	result = await api.pick_design(PackedByteArray([1]), "image/jpeg")
 	assert_eq(result.error, "http")
+	assert_eq(transport.requests.size(), 2, "pick_design retries once on http error")
 	transport.queue_raw(200, "{\"result\": 5}")
 	result = await api.draft_pattern("aaron", {}, {}, "cm", "A4")
 	assert_eq(result.error, "empty")
+
+
+func test_pick_design_retries_once_and_recovers() -> void:
+	transport.queue_raw(502, "<html>bad gateway</html>")
+	transport.queue_result({"design": "aaron", "designName": "Aaron", "options": {}, "locale": "de"})
+	var result: Dictionary = await api.pick_design(PackedByteArray([1]), "image/jpeg")
+	assert_true(result.ok)
+	assert_eq(result.design, "aaron")
+	assert_eq(transport.requests.size(), 2)
+	transport.requests.clear()
+	transport.queue_error("INVALID_ARGUMENT", "bad input", 400)
+	var no_retry: Dictionary = await api.pick_design(PackedByteArray([1]), "image/jpeg")
+	assert_false(no_retry.ok)
+	assert_eq(transport.requests.size(), 1, "input errors do not retry")
 
 
 func test_draft_converts_to_inches_and_saves_the_pdf() -> void:

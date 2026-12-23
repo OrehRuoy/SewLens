@@ -10,12 +10,15 @@ The review screenshot is regenerated with `godot --path . -s res://test/capture_
 from __future__ import annotations
 
 import json
+import re
 import sys
 from pathlib import Path
 
 LOCALES = ["en", "de", "fr", "es", "pt-BR", "ja", "it", "nl"]
 PRODUCTS = {
     "orehruoy.sewlens.credit": "consumable",
+    "orehruoy.sewlens.pack3": "consumable",
+    "orehruoy.sewlens.pack5": "consumable",
     "orehruoy.sewlens.unlimited": "non-consumable",
 }
 NAME_LIMIT = 30
@@ -24,9 +27,9 @@ ROOT = Path(__file__).resolve().parents[1]
 LISTINGS = ROOT / "store" / "iap" / "listings.json"
 REVIEW = ROOT / "store" / "iap" / "review.png"
 STRINGS = ROOT / "i18n" / "strings.csv"
-FORBIDDEN = ("$2.99", "$24.99", "2,99", "24,99")
+FORBIDDEN = ("$2.99", "$6.99", "$9.99", "$24.99", "2,99", "6,99", "9,99", "24,99")
 ## Every purchase string and the purchase screen are scanned for hard-coded prices.
-REQUIRED = ("pay_credit", "pay_unlimited", "pay_price_loading", "pay_prices_failed", "pay_legal", "btn_buy", "btn_restore")
+REQUIRED = ("pay_credit", "pay_pack3", "pay_pack5", "pay_unlimited", "pay_price_loading", "pay_prices_failed", "pay_legal", "btn_buy", "btn_restore")
 PRICE_SCANNED = ("pay_", "btn_buy", "btn_get_unlimited", "btn_see_options", "home_out_")
 PAYWALL = ROOT / "scripts" / "screens" / "paywall_screen.gd"
 ## App Store Connect rejects in-app purchase review screenshots smaller than this.
@@ -52,6 +55,11 @@ def problems(listings: dict, review: bytes, strings: str, sources: dict | None =
                 found.append(f"{item.get('id')} {locale} name length {len(name)}")
             if not description or len(description) > DESCRIPTION_LIMIT:
                 found.append(f"{item.get('id')} {locale} description length {len(description)}")
+            for label, value in (("name", name), ("description", description)):
+                if re.search(r"\bAI\b", value):
+                    found.append(f"{item.get('id')} {locale} {label} contains AI wording")
+                if re.search(r"[\u0400-\u04FF]", value):
+                    found.append(f"{item.get('id')} {locale} {label} contains Cyrillic characters")
     if not review.startswith(b"\x89PNG\r\n\x1a\n") or len(review) < 1000:
         found.append("review screenshot is missing")
     else:

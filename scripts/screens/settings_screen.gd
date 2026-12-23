@@ -68,13 +68,31 @@ func _render() -> void:
 		[tr("paper_a4"), "A4"],
 		[tr("paper_letter"), "Letter"],
 	], Profile.paper_override, _on_paper))
+	var exact := UI.list_row(tr("settings_exact_measurements"), "tape", "switch")
+	exact.name = "ExactMeasurementsButton"
+	exact.toggle_mode = true
+	exact.set_pressed_no_signal(Profile.use_exact_measurements)
+	exact.toggled.connect(_on_exact_measurements)
+	var exact_note_margin := MarginContainer.new()
+	for side in ["left", "right"]:
+		exact_note_margin.add_theme_constant_override("margin_" + side, 16)
+	exact_note_margin.add_theme_constant_override("margin_top", 0)
+	exact_note_margin.add_theme_constant_override("margin_bottom", 12)
+	var exact_note := UI.caption(tr("settings_exact_measurements_body"))
+	exact_note.name = "ExactMeasurementsNote"
+	exact_note_margin.add_child(exact_note)
+	var exact_row := VBoxContainer.new()
+	exact_row.add_theme_constant_override("separation", 0)
+	exact_row.set_meta("divider_inset", 56.0)
+	exact_row.add_child(exact)
+	exact_row.add_child(exact_note_margin)
 	var measurements := UI.list_row(tr("btn_my_measurements"), "tape")
 	measurements.name = "MeasurementsButton"
 	measurements.pressed.connect(func() -> void: router.go("measurements"))
 	var saved := UI.list_row(tr("btn_my_patterns"), "page")
 	saved.name = "MyPatternsButton"
 	saved.pressed.connect(func() -> void: router.go("patterns"))
-	page.add_child(UI.group([units, paper, measurements, saved]))
+	page.add_child(UI.group([units, paper, exact_row, measurements, saved]))
 
 	page.add_child(_gap())
 	page.add_child(UI.section(tr("section_purchases")))
@@ -222,6 +240,11 @@ func _on_text_size(enabled: bool) -> void:
 	Profile.set_large_text(enabled)
 	Profile.save()
 	router.reload_current.call_deferred()
+
+
+func _on_exact_measurements(enabled: bool) -> void:
+	Profile.set_use_exact_measurements(enabled)
+	Profile.save()
 
 
 var _version_taps := 0

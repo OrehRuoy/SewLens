@@ -3,6 +3,7 @@ extends Screen
 
 const API_ERRORS := {
 	"network": "err_api_network",
+	"http": "err_design_finder",
 	"unavailable": "err_design_finder",
 	"limit": "err_api_limit",
 	"input": "err_api_input",
