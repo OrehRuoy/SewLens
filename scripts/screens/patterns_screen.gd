@@ -28,14 +28,36 @@ func enter(_params: Dictionary) -> void:
 
 func _card(entry: Dictionary) -> Control:
 	var card := UI.card()
-	var title := UI.label(DesignCatalog.display_name(str(entry.get("design", ""))), "TitleLabel")
+	var design := str(entry.get("design", ""))
+	var preview_tex := DesignCatalog.preview_texture(design)
+	var title := UI.label(DesignCatalog.display_name(design), "TitleLabel")
 	title.name = "PatternTitle"
-	card.add_child(title)
 	var when := str(entry.get("date", "")).substr(0, 16)
-	card.add_child(UI.caption("%s · %s" % [when, PatternLibrary.paper_label(str(entry.get("paper", "")))]))
+	var when_label := UI.caption("%s · %s" % [when, PatternLibrary.paper_label(str(entry.get("paper", "")))])
 	var summary := str(entry.get("summary", ""))
-	if summary != "":
-		card.add_child(UI.caption(summary))
+	var summary_label := UI.caption(summary) if summary != "" else null
+	if preview_tex != null:
+		var header := UI.row(12)
+		header.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		var thumb := UI.preview_frame(preview_tex, Vector2(48, 64), 8, "PatternPreview")
+		thumb.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
+		header.add_child(thumb)
+		var meta_box := VBoxContainer.new()
+		meta_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		meta_box.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		meta_box.add_theme_constant_override("separation", 4)
+		meta_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		meta_box.add_child(title)
+		meta_box.add_child(when_label)
+		if summary_label != null:
+			meta_box.add_child(summary_label)
+		header.add_child(meta_box)
+		card.add_child(header)
+	else:
+		card.add_child(title)
+		card.add_child(when_label)
+		if summary_label != null:
+			card.add_child(summary_label)
 	var path := str(entry.get("path", ""))
 	var open := UI.button(tr("btn_open_pattern"))
 	open.name = "OpenButton"

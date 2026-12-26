@@ -223,3 +223,107 @@ func test_slider_defaults_are_fractions_and_clamped() -> void:
 	assert_almost_eq(float(options.hipsEase), 0.08, 0.0001)
 	assert_almost_eq(float(options.chestEase), 0.2, 0.0001, "clamped to the 20% max")
 	assert_almost_eq(float(options.necklineDrop), 0.2, 0.0001, "other suggested options pass through")
+
+
+func test_common_and_ordered_measurement_keys() -> void:
+	var common := DesignCatalog.common_measurement_keys()
+	assert_eq(common, ["chest", "waist", "hips", "seat", "hpsToWaistBack", "waistToFloor"])
+	var ordered := DesignCatalog.ordered_measurement_keys()
+	assert_eq(ordered.size(), 35)
+	assert_eq(ordered.slice(0, 6), common)
+	for key in DesignCatalog.measurement_keys():
+		assert_true(key in ordered, key)
+
+
+func test_measurements_screen_offers_basics_first_and_any_single_key() -> void:
+	var Fixture := preload("res://test/support/screen_fixture.gd")
+	Fixture.prepare_profile()
+	Profile.measurements = {"chest": 980.0}
+	var main := Fixture.make_main(self)
+	main.go("measurements", {}, true)
+	await get_tree().process_frame
+	var common_btn := main.find_child("MeasureCommonButton", true, false) as Button
+	var all_btn := main.find_child("MeasureAllButton", true, false) as Button
+	assert_not_null(common_btn)
+	assert_not_null(all_btn)
+	assert_eq(common_btn.theme_type_variation, "PrimaryButton")
+	assert_ne(all_btn.theme_type_variation, "PrimaryButton")
+	assert_not_null(main.find_child("Edit_ankle", true, false), "unsaved measurements can be picked")
+	common_btn.pressed.emit()
+	await get_tree().process_frame
+	assert_eq(main.current().name, "measure")
+	assert_eq(main.current().get("keys"), ["chest", "waist", "hips", "seat", "hpsToWaistBack", "waistToFloor"])
+	main.go("measurements", {}, true)
+	await get_tree().process_frame
+	(main.find_child("MeasureAllButton", true, false) as Button).pressed.emit()
+	await get_tree().process_frame
+	assert_eq(main.current().get("keys"), DesignCatalog.ordered_measurement_keys())
+	main.go("measurements", {}, true)
+	await get_tree().process_frame
+	(main.find_child("Edit_neck", true, false) as Button).pressed.emit()
+	await get_tree().process_frame
+	assert_eq(main.current().get("keys"), ["neck"])
+	main.queue_free()
+	Fixture.restore_profile()
+
+
+func test_measure_screen_preserves_typed_input_and_switches_to_standard_size() -> void:
+	var Fixture := preload("res://test/support/screen_fixture.gd")
+	Fixture.prepare_profile()
+	Profile.set_units_override("cm")
+	Profile.use_exact_measurements = true
+	Profile.measurements = {"chest": 980.0}
+	var main := Fixture.make_main(self)
+	main.session = Fixture.session()
+	# Non-draft measuring hides the standard-size button.
+	main.go("measure", {"keys": ["chest", "waist"], "then": "back"}, true)
+	await get_tree().process_frame
+	assert_null(main.find_child("StandardSizeButton", true, false))
+	# Draft measuring preserves typed draft text across Previous and reload.
+	main.go("result", {}, true)
+	var screen = main.go("measure", {"keys": ["chest", "waist"], "then": "draft"})
+	await get_tree().process_frame
+	assert_not_null(main.find_child("StandardSizeButton", true, false))
+	(main.find_child("NextButton", true, false) as Button).pressed.emit()
+	await get_tree().process_frame
+	assert_eq(screen.current_key(), "waist")
+	var edit := main.find_child("ValueInput", true, false) as LineEdit
+	edit.text = "79.5"
+	edit.text_changed.emit("79.5")
+	(main.find_child("PreviousButton", true, false) as Button).pressed.emit()
+	await get_tree().process_frame
+	assert_eq(screen.current_key(), "chest")
+	(main.find_child("NextButton", true, false) as Button).pressed.emit()
+	await get_tree().process_frame
+	assert_eq((main.find_child("ValueInput", true, false) as LineEdit).text, "79.5")
+	screen.reload()
+	await get_tree().process_frame
+	assert_eq((main.find_child("ValueInput", true, false) as LineEdit).text, "79.5")
+	# Use a standard size instead logs abandon reason and keeps saved measurements & toggle.
+	NativeBridge.events.clear()
+	(main.find_child("StandardSizeButton", true, false) as Button).pressed.emit()
+	await get_tree().process_frame
+	assert_eq(main.current().name, "result")
+	assert_not_null(main.find_child("SizeCard", true, false))
+	assert_true(Profile.use_exact_measurements)
+	assert_eq(Profile.measurements, {"chest": 980.0})
+	var saw_standard_abandon := false
+	for event in NativeBridge.events:
+		if str(event.get("name", "")) == "measure_abandoned":
+			assert_eq(str(event.params.get("reason", "")), "standard_size")
+			assert_eq(str(event.params.get("design", "")), "aaron")
+			saw_standard_abandon = true
+	assert_true(saw_standard_abandon)
+	# Drafting with temporary standard size must not overwrite Profile.measurements.
+	Profile.set_size_preset("men", "L")
+	main.session.erase("draft")
+	main.api.transport.queue_result({"design": "aaron", "paper": "a4", "svg": "", "labels": {"pieces": []}, "yardage": []})
+	(main.find_child("ContinueButton", true, false) as Button).pressed.emit()
+	await get_tree().process_frame
+	await get_tree().process_frame
+	await get_tree().process_frame
+	assert_eq(main.current().name, "draft")
+	assert_eq(Profile.measurements, {"chest": 980.0})
+	assert_almost_eq(float(main.api.transport.last_data().measurements.chest), 109.0, 0.01)
+	main.queue_free()
+	Fixture.restore_profile()

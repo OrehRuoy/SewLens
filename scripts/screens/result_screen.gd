@@ -58,6 +58,15 @@ func _render() -> void:
 	page.add_child(UI.card_panel(card))
 	card.add_child(UI.badge(tr("cat_" + str(DesignCatalog.design(design).get("category", "tops")))))
 	card.add_child(UI.heading(DesignCatalog.display_name(design)))
+	var preview_tex := DesignCatalog.preview_texture(design)
+	if preview_tex != null:
+		var preview_frame := UI.preview_frame(preview_tex, Vector2(165, 220), 12, "DesignPreview")
+		preview_frame.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+		card.add_child(preview_frame)
+		var preview_caption := UI.caption(tr("result_preview_caption"))
+		preview_caption.name = "DesignPreviewCaption"
+		preview_caption.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		card.add_child(preview_caption)
 	if pick.get("closest", false) and str(pick.get("design", "")) == design:
 		card.add_child(UI.label(tr("result_closest")))
 	var explanation := str(pick.get("explanation", ""))
@@ -80,7 +89,8 @@ func _render() -> void:
 		reset.pressed.connect(_reset_fit.bind(design))
 		fit.add_child(reset)
 		page.add_child(UI.card_panel(fit))
-	if Profile.use_exact_measurements:
+	var use_standard := not Profile.use_exact_measurements or bool(session().get("use_standard_size", false))
+	if not use_standard:
 		var progress := _core_progress(design)
 		page.add_child(UI.bullet(tr("fmt_measurements_saved") % [progress.saved, progress.total], "tape"))
 		var go_on := UI.button(tr("btn_continue_measure") if not progress.missing.is_empty() else tr("btn_draft"), true)
@@ -213,9 +223,13 @@ func _select_size(size_label: String) -> void:
 func _continue_preset(design: String) -> void:
 	var fit := SizePresets.effective_fit(design, Profile.size_fit)
 	var preset := SizePresets.measurements(fit, Profile.size_label)
-	for key in preset:
-		Profile.measurements[key] = float(preset[key])
-	Profile.save()
+	if Profile.use_exact_measurements:
+		session()["draft_measurements"] = preset
+	else:
+		session().erase("draft_measurements")
+		for key in preset:
+			Profile.measurements[key] = float(preset[key])
+		Profile.save()
 	NativeBridge.log_pattern_started(session())
 	NativeBridge.log_event("design_continue_tapped", {
 		"design": design,
@@ -227,6 +241,7 @@ func _continue_preset(design: String) -> void:
 
 
 func _continue(design: String) -> void:
+	session().erase("draft_measurements")
 	var missing: Array = _core_progress(design).missing
 	NativeBridge.log_event("design_continue_tapped", {"design": design, "missing": missing.size()})
 	if missing.is_empty():

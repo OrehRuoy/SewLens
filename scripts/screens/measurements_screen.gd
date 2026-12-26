@@ -19,9 +19,12 @@ func resumed() -> void:
 func _render() -> void:
 	_confirming = false
 	var page := build_page()
+	page.add_theme_constant_override("separation", 10)
 	page.add_child(UI.caption(tr("measurements_saved_note")))
 	var unit := LocaleService.units()
-	var saved := DesignCatalog.measurement_keys().filter(func(key: String) -> bool: return Profile.measurements.has(key))
+	var ordered := DesignCatalog.ordered_measurement_keys()
+	var saved := ordered.filter(func(key: String) -> bool: return Profile.measurements.has(key))
+	var unsaved := ordered.filter(func(key: String) -> bool: return not Profile.measurements.has(key))
 	if saved.is_empty():
 		var empty := UI.card()
 		var art := LineIcon.new("tape", UI.GOLD, 40.0)
@@ -31,19 +34,35 @@ func _render() -> void:
 		message.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		empty.add_child(message)
 		page.add_child(UI.card_panel(empty))
-	var rows: Array = []
-	for key in saved:
-		var value := Units.format(float(Profile.measurements[key]), unit, DesignCatalog.kind(key))
-		var entry := UI.list_row(tr("fmt_measurement_row") % [DesignCatalog.measurement_name(key), value])
-		entry.name = "Edit_" + key
-		entry.pressed.connect(func() -> void: router.go("measure", {"keys": [key], "then": "back"}))
-		rows.append(entry)
-	if not rows.is_empty():
-		page.add_child(UI.group(rows))
-	var all := UI.icon_button(tr("btn_measure_all"), "ruler", saved.is_empty())
+	var common := UI.icon_button(tr("btn_measure_common"), "tape", true)
+	common.name = "MeasureCommonButton"
+	common.pressed.connect(func() -> void: router.go("measure", {"keys": DesignCatalog.common_measurement_keys(), "then": "back"}))
+	page.add_child(common)
+	var all := UI.icon_button(tr("btn_measure_all"), "ruler", false)
 	all.name = "MeasureAllButton"
-	all.pressed.connect(func() -> void: router.go("measure", {"keys": DesignCatalog.measurement_keys(), "then": "back"}))
+	all.pressed.connect(func() -> void: router.go("measure", {"keys": DesignCatalog.ordered_measurement_keys(), "then": "back"}))
 	page.add_child(all)
+	if not saved.is_empty():
+		page.add_child(UI.spacer(4))
+		page.add_child(UI.section(tr("section_saved_measurements")))
+		var saved_rows: Array = []
+		for key in saved:
+			var value := Units.format(float(Profile.measurements[key]), unit, DesignCatalog.kind(key))
+			var entry := UI.list_row(tr("fmt_measurement_row") % [DesignCatalog.measurement_name(key), value])
+			entry.name = "Edit_" + key
+			entry.pressed.connect(func() -> void: router.go("measure", {"keys": [key], "then": "back"}))
+			saved_rows.append(entry)
+		page.add_child(UI.group(saved_rows))
+	if not unsaved.is_empty():
+		page.add_child(UI.spacer(4))
+		page.add_child(UI.section(tr("section_choose_measurement")))
+		var unsaved_rows: Array = []
+		for key in unsaved:
+			var entry := UI.list_row(DesignCatalog.measurement_name(key))
+			entry.name = "Edit_" + key
+			entry.pressed.connect(func() -> void: router.go("measure", {"keys": [key], "then": "back"}))
+			unsaved_rows.append(entry)
+		page.add_child(UI.group(unsaved_rows))
 	if not saved.is_empty():
 		var clear := UI.flat_button(tr("btn_clear_measurements"), "DangerButton")
 		clear.name = "ClearButton"

@@ -14,6 +14,9 @@ var _finetune_open := false
 var _finished := false
 var _abandon_logged := false
 var _abandon_reason := ""
+var _draft_text: Dictionary = {}
+var _initial_text := ""
+var _paused_interruption := false
 
 
 func title_key() -> String:
@@ -31,10 +34,13 @@ func enter(params: Dictionary) -> void:
 	_finished = false
 	_abandon_logged = false
 	_abandon_reason = ""
+	_draft_text = {}
+	_initial_text = ""
+	_paused_interruption = false
 	if then == "draft":
 		NativeBridge.log_pattern_started(session())
 	if keys.is_empty():
-		keys = DesignCatalog.measurement_keys()
+		keys = DesignCatalog.ordered_measurement_keys()
 	if not keys.is_empty():
 		NativeBridge.log_event("measure_started", {
 			"design": str(session().get("design", "")),
@@ -44,17 +50,31 @@ func enter(params: Dictionary) -> void:
 	_render()
 
 
-func resumed() -> void:
+func reload() -> void:
 	if _on_summary:
 		_render_summary()
 		_refresh_title()
+	elif not keys.is_empty():
+		_save_current_draft()
+		_render()
+
+
+func resumed() -> void:
+	_paused_interruption = false
+	if _on_summary:
+		_render_summary()
+		_refresh_title()
+	elif not keys.is_empty():
+		_save_current_draft()
+		_render()
 
 
 ## Header back sets the reason. The screen logs it on the way out, once.
 func on_back() -> bool:
 	if _finished:
 		return false
-	_abandon_reason = "back"
+	if _abandon_reason == "":
+		_abandon_reason = "back"
 	return false
 
 
@@ -64,8 +84,11 @@ func current_key() -> String:
 
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_APPLICATION_PAUSED or what == NOTIFICATION_APPLICATION_FOCUS_OUT:
-		if visible and not _finished:
-			_log_abandon("background")
+		if visible and not _finished and not _paused_interruption:
+			_paused_interruption = true
+			_log_pause()
+	elif what == NOTIFICATION_APPLICATION_RESUMED or what == NOTIFICATION_APPLICATION_FOCUS_IN:
+		_paused_interruption = false
 
 
 func _exit_tree() -> void:
@@ -99,8 +122,13 @@ func _render() -> void:
 	_input.custom_minimum_size = Vector2(0, 56)
 	var typical := float(DesignCatalog.measurement(key).get("typical", 0))
 	_input.placeholder_text = Units.number_text(typical, unit, kind)
-	if Profile.measurements.has(key):
+	if _draft_text.has(key):
+		_input.text = str(_draft_text[key])
+		var parsed := Units.parse(_input.text)
+		_diagram.value_mm = NAN if is_nan(parsed) else Units.from_display(parsed, unit, kind)
+	elif Profile.measurements.has(key):
 		_input.text = Units.number_text(float(Profile.measurements[key]), unit, kind)
+	_initial_text = _input.text
 	_input.text_changed.connect(_on_text_changed)
 	_input.text_submitted.connect(func(_text: String) -> void: _next())
 	row.add_child(_input)
@@ -125,9 +153,24 @@ func _render() -> void:
 	next.pressed.connect(_next)
 	buttons.add_child(next)
 	page.add_child(buttons)
+	if then == "draft":
+		var standard := UI.flat_button(tr("btn_use_standard_size"))
+		standard.name = "StandardSizeButton"
+		standard.pressed.connect(_use_standard_size)
+		page.add_child(standard)
+
+
+func _save_current_draft() -> void:
+	if _input == null or not is_instance_valid(_input) or index < 0 or index >= keys.size():
+		return
+	var key := current_key()
+	if _draft_text.has(key) or _input.text != _initial_text:
+		_draft_text[key] = _input.text
 
 
 func _on_text_changed(text: String) -> void:
+	_paused_interruption = false
+	_draft_text[current_key()] = text
 	_error.visible = false
 	var value := Units.parse(text)
 	_diagram.value_mm = NAN if is_nan(value) else Units.from_display(value, LocaleService.units(), DesignCatalog.kind(current_key()))
@@ -167,10 +210,12 @@ func _related_name(key: String) -> String:
 
 
 func _next() -> void:
+	_paused_interruption = false
 	var error := commit()
 	if error != "":
 		_show(error)
 		return
+	_draft_text.erase(current_key())
 	Profile.save()
 	NativeBridge.log_event("measure_field_completed", {
 		"field": current_key(),
@@ -189,7 +234,9 @@ func _next() -> void:
 
 
 func _previous() -> void:
+	_paused_interruption = false
 	if index > 0:
+		_save_current_draft()
 		index -= 1
 		_render()
 
@@ -235,6 +282,11 @@ func _render_summary() -> void:
 	toggle.name = "FineTuneButton"
 	toggle.pressed.connect(_toggle_finetune)
 	page.add_child(toggle)
+	if then == "draft":
+		var standard := UI.flat_button(tr("btn_use_standard_size"))
+		standard.name = "StandardSizeButton"
+		standard.pressed.connect(_use_standard_size)
+		page.add_child(standard)
 	if not _finetune_open:
 		return
 	page.add_child(UI.caption(tr("measure_finetune_note")))
@@ -291,6 +343,35 @@ func _refresh_title() -> void:
 		router._refresh_header()
 
 
+func _use_standard_size() -> void:
+	_abandon_reason = "standard_size"
+	if router != null:
+		session()["use_standard_size"] = true
+	_log_abandon("standard_size")
+	if router == null:
+		return
+	if router.screen_names().has("result"):
+		router.back_to("result")
+	else:
+		router.replace("result")
+
+
+func _log_pause() -> void:
+	if _finished or keys.is_empty():
+		return
+	var field := ""
+	var page := keys.size() + 1
+	if not _on_summary and index >= 0 and index < keys.size():
+		field = str(keys[index])
+		page = index + 1
+	NativeBridge.log_event("measure_paused", {
+		"design": str(session().get("design", "")) if router != null else "",
+		"field": field,
+		"index": page,
+		"total": _page_count(),
+	})
+
+
 func _log_abandon(reason: String) -> void:
 	if _finished or _abandon_logged or keys.is_empty():
 		return
@@ -301,6 +382,7 @@ func _log_abandon(reason: String) -> void:
 		field = str(keys[index])
 		page = index + 1
 	NativeBridge.log_event("measure_abandoned", {
+		"design": str(session().get("design", "")) if router != null else "",
 		"field": field,
 		"index": page,
 		"total": _page_count(),

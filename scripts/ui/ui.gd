@@ -295,8 +295,54 @@ static func row(separation: int = 12) -> HBoxContainer:
 	return node
 
 
+## A rounded preview frame that clips the texture cleanly and ignores pointer input.
+static func preview_frame(texture: Texture2D, frame_size: Vector2, radius: int = 8, rect_name: String = "Preview") -> PanelContainer:
+	var frame := PanelContainer.new()
+	frame.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	frame.custom_minimum_size = frame_size
+	frame.clip_children = CanvasItem.CLIP_CHILDREN_AND_DRAW
+	var style := StyleBoxFlat.new()
+	style.bg_color = CREAM
+	style.content_margin_left = 0
+	style.content_margin_top = 0
+	style.content_margin_right = 0
+	style.content_margin_bottom = 0
+	style.corner_radius_top_left = radius
+	style.corner_radius_top_right = radius
+	style.corner_radius_bottom_right = radius
+	style.corner_radius_bottom_left = radius
+	frame.add_theme_stylebox_override("panel", style)
+	var rect := TextureRect.new()
+	rect.name = rect_name
+	rect.texture = texture
+	rect.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+	rect.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	rect.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	rect.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	rect.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	frame.add_child(rect)
+	return frame
+
+
+## A list row with a leading thumbnail preview. Falls back to a text-only row when texture is null.
+static func preview_list_row(text: String, texture: Texture2D, trailing: String = "chevron", thumb_size: Vector2 = Vector2(72, 96)) -> Button:
+	var node := list_row(text, "", trailing)
+	if texture == null:
+		return node
+	var edge := 12.0
+	var left_pad := edge + thumb_size.x + 12.0
+	node.custom_minimum_size = Vector2(0, maxf(button_height(), thumb_size.y + 16.0))
+	_pad_styles(node, left_pad, -1.0)
+	node.set_meta("divider_inset", left_pad)
+	var thumb := preview_frame(texture, thumb_size, 8, "Preview")
+	node.add_child(_pin(thumb, true, edge))
+	return node
+
+
 static func photo_rect(path: String, max_height: float) -> TextureRect:
 	var rect := TextureRect.new()
+	rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	rect.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	rect.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 	rect.custom_minimum_size = Vector2(0, max_height)

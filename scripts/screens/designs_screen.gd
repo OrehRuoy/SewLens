@@ -17,7 +17,7 @@ func enter(_params: Dictionary) -> void:
 		var rows: Array = []
 		for design in DesignCatalog.designs_in(category):
 			var chosen: bool = design == current
-			var choice := UI.list_row(DesignCatalog.display_name(design), "", "check" if chosen else "chevron")
+			var choice := UI.preview_list_row(DesignCatalog.display_name(design), DesignCatalog.preview_texture(design), "check" if chosen else "chevron", Vector2(72, 96))
 			choice.name = "Design_" + design
 			if chosen:
 				choice.add_theme_color_override("font_color", UI.GOLD)

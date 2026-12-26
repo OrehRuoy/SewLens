@@ -32,6 +32,7 @@ func test_pick_design_sends_photo_and_reads_result() -> void:
 	transport.queue_result({"design": "aaron", "designName": "Aaron", "options": {"chestEase": 0.1}, "confidence": 0.9, "closest": false, "locale": "de", "latency_ms": 812})
 	var result: Dictionary = await api.pick_design(PackedByteArray([1, 2, 3]), "image/jpeg")
 	assert_true(result.ok)
+	assert_eq(result.code, 200)
 	assert_eq(result.design, "aaron")
 	assert_eq(result.latency_ms, 812.0)
 	var request: Dictionary = transport.requests[0]
@@ -84,6 +85,7 @@ func test_pick_design_retries_once_and_recovers() -> void:
 	transport.queue_result({"design": "aaron", "designName": "Aaron", "options": {}, "locale": "de"})
 	var result: Dictionary = await api.pick_design(PackedByteArray([1]), "image/jpeg")
 	assert_true(result.ok)
+	assert_eq(result.code, 200)
 	assert_eq(result.design, "aaron")
 	assert_eq(transport.requests.size(), 2)
 	transport.requests.clear()

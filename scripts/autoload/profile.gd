@@ -57,21 +57,39 @@ func load_profile() -> void:
 	review_version = ""
 	review_asked_at = 0
 	purchase_prompt_shown = false
+	var should_persist_defaults := false
 	if FileAccess.file_exists(path):
 		var json := JSON.new()
 		if json.parse(FileAccess.get_file_as_string(path)) == OK and typeof(json.data) == TYPE_DICTIONARY:
-			_apply(json.data)
+			var data: Dictionary = json.data
+			should_persist_defaults = (
+				not data.has("sizeFit")
+				or not data.has("sizeLabel")
+				or not (str(data.get("sizeFit", "")) in SIZE_FITS)
+				or not (str(data.get("sizeLabel", "")) in SIZE_LABELS)
+			)
+			_apply(data)
+	else:
+		should_persist_defaults = path != ""
 	_push_overrides()
+	if should_persist_defaults:
+		_write_file()
 
 
 func save() -> bool:
+	if not _write_file():
+		return false
+	changed.emit()
+	return true
+
+
+func _write_file() -> bool:
 	var file := FileAccess.open(path, FileAccess.WRITE)
 	if file == null:
 		push_warning("Profile could not be saved to %s" % path)
 		return false
 	file.store_string(JSON.stringify(to_dict(), "\t"))
 	file.close()
-	changed.emit()
 	return true
 
 

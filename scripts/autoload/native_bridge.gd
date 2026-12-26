@@ -11,7 +11,6 @@ signal print_finished(status: String)
 signal save_finished(status: String)
 signal open_finished(status: String)
 signal billing_finished(payload: Dictionary)
-signal review_offered
 
 const REQUEST_FILE := "sewlens_native_request.json"
 const RESULT_FILE := "sewlens_native_result.json"
@@ -38,13 +37,13 @@ var hold_billing_for_test := false
 var export_result_for_test := ""
 ## A billing error, a failed draft, or a purchase in this session.
 var review_blocked := false
-## Times the native store sheet was requested. The enjoying card calls this on Yes.
+## Times the native store review prompt was requested.
 var review_requests := 0
-## Times the enjoying card was offered. Once per version, then a 30-day gap.
-var review_offers := 0
 ## URLs opened with open_url, including headless runs that do not launch a browser.
 var opened_urls: Array[String] = []
-var _store_review_opened := false
+## Tests set this to true or false to simulate native review availability. Null follows the device.
+var review_available_for_test = null
+var _review_pending := false
 ## Tests set this to force the Android review rules. Null follows the device.
 var android_for_test = null
 ## A fit-feedback result's print, share, or save must not ask or count.
@@ -125,27 +124,33 @@ func block_review() -> void:
 	review_blocked = true
 
 
-## The store review sheet. Returns false when this device cannot show it,
-## so the caller can open the store page instead.
-func request_review() -> bool:
-	review_requests += 1
-	_store_review_opened = false
+## Whether this device can request the native in-app review prompt.
+func can_request_review() -> bool:
+	if review_available_for_test != null:
+		return bool(review_available_for_test)
 	if _android and plugin_method_exists(_android, "requestReview"):
-		_android.requestReview()
 		return true
 	if OS.has_feature("ios"):
-		_send_ios_request({"action": "review"})
 		return true
 	return false
 
 
-## The write-review page for this platform. Used when the native sheet cannot show.
-func open_store_review() -> void:
-	if _store_review_opened:
-		return
-	_store_review_opened = true
-	var on_ios := OS.has_feature("ios") or OS.get_name() == "iOS"
-	open_url(AppInfo.store_review_url(on_ios))
+## Requests the OS in-app review prompt directly. Returns false when unavailable;
+## never falls back to the external store.
+func request_review(source: String = "") -> bool:
+	if not can_request_review():
+		return false
+	if _android and plugin_method_exists(_android, "requestReview"):
+		_android.requestReview()
+	elif OS.has_feature("ios"):
+		_send_ios_request({"action": "review"})
+	review_requests += 1
+	if source != "":
+		log_event("review_prompt_requested", {
+			"source": source,
+			"platform": analytics_platform(),
+		})
+	return true
 
 
 func _review_on_android() -> bool:
@@ -154,7 +159,7 @@ func _review_on_android() -> bool:
 	return OS.has_feature("android") or OS.get_name() == "Android"
 
 
-## First confirmed print, share, or save. Opening a chooser is not a success.
+## Eligible confirmed print, share, or save. Opening a chooser is not a success.
 ## Android share and print never ask, because completion cannot be confirmed.
 func note_pattern_export(kind: String, status: String) -> void:
 	var success := false
@@ -176,10 +181,17 @@ func note_pattern_export(kind: String, status: String) -> void:
 			success = true
 	if not export_counts_for_review:
 		return
-	if success and not review_blocked and Profile.may_ask_review():
+	if success and not review_blocked and not _review_pending and can_request_review() and Profile.may_ask_review():
+		_review_pending = true
+		call_deferred("_dispatch_export_review", kind)
+
+
+func _dispatch_export_review(kind: String) -> void:
+	_review_pending = false
+	if review_blocked or not export_counts_for_review or is_busy() or not Profile.may_ask_review():
+		return
+	if request_review(kind):
 		Profile.note_review_asked()
-		review_offers += 1
-		review_offered.emit()
 
 
 ## Debug builds only. Five taps on the version line call this.
@@ -616,9 +628,8 @@ func _poll_ios_result() -> void:
 		_finish_billing(parsed)
 	elif _ios_action == "review":
 		_poll_timer.stop()
+		_ios_action = ""
 		_pending_action = ""
-		if status != "ok":
-			open_store_review()
 	else:
 		_poll_timer.stop()
 		var action := _pending_action if _pending_action != "" else "share"
@@ -657,8 +668,8 @@ func _fail_ios_request() -> void:
 		print("SewLens billing ios %s" % JSON.stringify(payload))
 		_finish_billing(payload)
 	elif _ios_action == "review":
+		_ios_action = ""
 		_pending_action = ""
-		open_store_review()
 	else:
 		var action := _pending_action if _pending_action != "" else "share"
 		_finish_export(action, "error")

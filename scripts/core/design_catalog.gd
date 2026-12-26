@@ -3,6 +3,11 @@ class_name DesignCatalog
 ## generates from the FreeSewing designs the functions draft.
 
 const PATH := "res://data/designs.json"
+const PREVIEW_DIR := "res://assets/pattern_previews"
+## The six measurements most patterns need, asked first in My Measurements.
+const COMMON_MEASUREMENTS := [
+	"chest", "waist", "hips", "seat", "hpsToWaistBack", "waistToFloor",
+]
 
 ## The smaller measurement of each pair must stay below the larger one.
 const ORDERED_PAIRS := [
@@ -44,6 +49,7 @@ const HIPS_SCALED := {
 }
 
 static var _data: Dictionary = {}
+static var _previews: Dictionary = {}
 
 
 static func data() -> Dictionary:
@@ -87,10 +93,42 @@ static func sliders(name: String) -> Array:
 	return design(name).get("sliders", [])
 
 
+static func preview_path(name: String) -> String:
+	if name == "" or not has_design(name):
+		return ""
+	return "%s/%s.webp" % [PREVIEW_DIR, name]
+
+
+static func preview_texture(name: String) -> Texture2D:
+	if name == "" or not has_design(name):
+		return null
+	if _previews.has(name):
+		return _previews[name] as Texture2D
+	var path := preview_path(name)
+	if not ResourceLoader.exists(path):
+		return null
+	var texture := ResourceLoader.load(path) as Texture2D
+	if texture != null:
+		_previews[name] = texture
+	return texture
+
+
 static func measurement_keys() -> Array:
 	var keys: Array = data().get("measurements", {}).keys()
 	keys.sort()
 	return keys
+
+
+static func common_measurement_keys() -> Array:
+	return COMMON_MEASUREMENTS.filter(func(key: String) -> bool: return data().get("measurements", {}).has(key))
+
+
+static func ordered_measurement_keys() -> Array:
+	var ordered := common_measurement_keys()
+	for key in measurement_keys():
+		if not key in ordered:
+			ordered.append(key)
+	return ordered
 
 
 static func measurement(key: String) -> Dictionary:

@@ -82,13 +82,13 @@ func enter(params: Dictionary) -> void:
 
 
 ## The first time someone leaves the free pattern, open the purchase screen once.
-## Drafting, share, print, save, a review card, and a fit redraft do not call this.
+## Drafting, share, print, save, feedback, and a fit redraft do not call this.
 func offer_purchase_prompt() -> bool:
 	if _busy or not _finished:
 		return false
 	if session().get("awaiting_purchase", false):
 		return false
-	if router.find_child("ReviewCard", true, false) != null or router.find_child("FeedbackForm", true, false) != null:
+	if router.find_child("FeedbackForm", true, false) != null:
 		return false
 	if not Profile.should_prompt_purchase():
 		return false
@@ -110,7 +110,8 @@ func _start() -> void:
 		return
 	_finished = false
 	var design := str(session().get("design", ""))
-	var values := DesignCatalog.estimate(design, Profile.measurements)
+	var source_measurements: Dictionary = session().get("draft_measurements", Profile.measurements)
+	var values := DesignCatalog.estimate(design, source_measurements)
 	_busy = true
 	_status.visible = true
 	_retry.visible = false

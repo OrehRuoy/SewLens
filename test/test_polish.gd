@@ -335,12 +335,7 @@ func test_no_purchase_prompt_while_drafting_or_with_review_up() -> void:
 	Profile.review_version = ""
 	Profile.review_asked_at = 0
 	NativeBridge.note_pattern_export("print", "ok")
-	assert_not_null(main.find_child("ReviewCard", true, false))
-	(main.find_child("NewPatternButton", true, false) as Button).pressed.emit()
-	assert_false(Profile.purchase_prompt_shown)
-	assert_eq(main.screen_names(), ["home"])
-	main.find_child("ReviewCard", true, false).free()
-	await _finish_on_home(main)
+	assert_null(main.find_child("ReviewCard", true, false))
 	var form := Node.new()
 	form.name = "FeedbackForm"
 	main.add_child(form)
@@ -394,6 +389,73 @@ func test_the_larger_text_switch_saves_the_setting() -> void:
 	assert_true(Profile.large_text)
 	Profile.large_text = false
 	main.apply_text_size()
+	main.queue_free()
+
+
+func test_all_22_pattern_previews_load_and_display() -> void:
+	var names := DesignCatalog.design_names()
+	assert_eq(names.size(), 22)
+	assert_null(DesignCatalog.preview_texture(""))
+	assert_null(DesignCatalog.preview_texture("does-not-exist"))
+	for design in names:
+		var tex := DesignCatalog.preview_texture(design)
+		assert_not_null(tex, "preview missing for %s" % design)
+	var main := Fixture.make_main(self)
+	main.session = Fixture.session()
+	Fixture.open(main, ["designs", {}])
+	await _frames(2)
+	for design in names:
+		var row := main.find_child("Design_" + design, true, false) as Button
+		assert_not_null(row, design)
+		var rect := row.find_child("Preview", true, false) as TextureRect
+		assert_not_null(rect, "Design_%s missing Preview" % design)
+		assert_eq(rect.texture, DesignCatalog.preview_texture(design), design)
+		assert_eq(rect.mouse_filter, Control.MOUSE_FILTER_IGNORE, design)
+	# Result screen displays finished-garment preview, caption, and updates on change.
+	main.session = Fixture.session()
+	main.go("result", {}, true)
+	await _frames(2)
+	var res_preview := main.find_child("DesignPreview", true, false) as TextureRect
+	var res_caption := main.find_child("DesignPreviewCaption", true, false) as Label
+	assert_not_null(res_preview)
+	assert_not_null(res_caption)
+	assert_eq(res_preview.texture, DesignCatalog.preview_texture("aaron"))
+	assert_eq(res_caption.text, "Finished garment example")
+	assert_eq(res_preview.mouse_filter, Control.MOUSE_FILTER_IGNORE)
+	main.go("designs")
+	(main.find_child("Design_sasha", true, false) as Button).pressed.emit()
+	await _frames(2)
+	res_preview = main.find_child("DesignPreview", true, false) as TextureRect
+	assert_eq(res_preview.texture, DesignCatalog.preview_texture("sasha"))
+	# Saved patterns screen displays thumbnail.
+	var prev_dir := PatternLibrary.directory
+	var test_dir := "user://test_preview_patterns"
+	DirAccess.make_dir_recursive_absolute(test_dir)
+	PatternLibrary.directory = test_dir
+	var pdf := test_dir.path_join("SewLens-hugo-20261226-120000.pdf")
+	var file := FileAccess.open(pdf, FileAccess.WRITE)
+	file.store_string("%PDF-1.4 preview")
+	file.close()
+	PatternLibrary.write_meta(pdf, {"design": "hugo", "date": "2026-12-26 12:00:00", "paper": "A4", "summary": ""})
+	Fixture.use_locale("de")
+	Fixture.set_expanded(true)
+	Fixture.set_large_text(main, true)
+	main.go("patterns", {}, true)
+	await _frames(4)
+	var pat_preview := main.find_child("PatternPreview", true, false) as TextureRect
+	assert_not_null(pat_preview)
+	assert_eq(pat_preview.texture, DesignCatalog.preview_texture("hugo"))
+	assert_eq(Overflow.find(main, Fixture.screen_rect()), [], "patterns de 130% large text")
+	# Measure screen (then == draft) fits in German 130% large text.
+	main.session = Fixture.session()
+	main.go("measure", {"keys": ["chest", "waist"], "then": "draft"}, true)
+	await _frames(4)
+	assert_eq(Overflow.find(main, Fixture.screen_rect()), [], "measure draft de 130% large text")
+	PatternLibrary.remove(pdf)
+	PatternLibrary.directory = prev_dir
+	Fixture.set_expanded(false)
+	Fixture.use_locale("")
+	Profile.large_text = false
 	main.queue_free()
 
 

@@ -47,11 +47,14 @@ static func prepare_profile() -> void:
 	Profile.load_profile()
 	NativeBridge.review_blocked = false
 	NativeBridge.review_requests = 0
-	NativeBridge.review_offers = 0
+	NativeBridge._review_pending = false
+	NativeBridge.review_available_for_test = null
 	NativeBridge.opened_urls.clear()
 	NativeBridge.android_for_test = null
 	NativeBridge.export_counts_for_review = true
 	NativeBridge.export_result_for_test = ""
+	NativeBridge._review_pending = false
+	NativeBridge.review_available_for_test = null
 	PatternLibrary.directory = PATTERN_DIR
 	if DirAccess.dir_exists_absolute(PATTERN_DIR):
 		var folder := DirAccess.open(PATTERN_DIR)
@@ -75,6 +78,8 @@ static func restore_profile() -> void:
 	Profile.load_profile()
 	PatternLibrary.directory = PatternLibrary.DEFAULT_DIR
 	NativeBridge.export_result_for_test = ""
+	NativeBridge._review_pending = false
+	NativeBridge.review_available_for_test = null
 	for path in [PROFILE_PATH, PDF_PATH]:
 		if FileAccess.file_exists(path):
 			DirAccess.remove_absolute(ProjectSettings.globalize_path(path))

@@ -298,11 +298,15 @@ consent_body,Photos are sent to Google Gemini to find a design and are not store
 btn_consent_agree,Agree and continue,Zustimmen und weiter,Accepter et continuer,Aceptar y continuar,Concordar e continuar,同意して続ける,Accetto e continuo,Akkoord en verder
 btn_consent_decline,Don't send,Nicht senden,Ne pas envoyer,No enviar,Não enviar,送信しない,Non inviare,Niet versturen
 btn_withdraw_consent,Withdraw photo consent,Foto-Einwilligung zurückziehen,Retirer le consentement pour les photos,Retirar el consentimiento de la foto,Retirar o consentimento da foto,写真の同意を取り消す,Revoca il consenso per le foto,Toestemming voor foto's intrekken
-review_title,Enjoying SewLens?,Gefällt dir SewLens?,SewLens vous plaît ?,¿Te gusta SewLens?,Está gostando do SewLens?,SewLensを気に入っていますか？,Ti piace SewLens?,Bevalt SewLens?
-btn_yes,Yes,Ja,Oui,Sí,Sim,はい,Sì,Ja
-btn_no,No,Nein,Non,No,Não,いいえ,No,Nee
-btn_review_snooze,Not now,Nicht jetzt,Pas maintenant,Ahora no,Agora não,今はしない,Non ora,Niet nu
 btn_rate,Rate SewLens,SewLens bewerten,Noter SewLens,Valorar SewLens,Avaliar o SewLens,SewLensを評価,Valuta SewLens,SewLens beoordelen
+btn_send_feedback,Send feedback,Feedback senden,Envoyer un avis,Enviar comentarios,Enviar comentários,フィードバックを送る,Invia feedback,Feedback sturen
+result_preview_caption,Finished garment example,Beispiel des fertigen Kleidungsstücks,Exemple du vêtement fini,Ejemplo de prenda terminada,Exemplo da peça pronta,完成品のイメージ,Esempio del capo finito,Voorbeeld van het kledingstuk
+settings_default_size,Default standard size,Standardgröße,Taille standard par défaut,Talla estándar predeterminada,Tamanho padrão,既定の標準サイズ,Taglia standard predefinita,Standaardmaat
+settings_default_fit,Default fit,Standard-Passform,Coupe par défaut,Ajuste predeterminado,Caimento padrão,既定のフィット,Vestibilità predefinita,Standaardpasvorm
+btn_measure_common,Measure the basics (6),Grundmaße messen (6),Mesurer l'essentiel (6),Medir lo básico (6),Medir o básico (6),基本の6か所を測る,Misura le basi (6),Basismaten meten (6)
+section_saved_measurements,Saved measurements,Gespeicherte Maße,Mesures enregistrées,Medidas guardadas,Medidas salvas,保存済みのサイズ,Misure salvate,Opgeslagen maten
+section_choose_measurement,Choose a measurement,Einzelnes Maß wählen,Choisir une mesure,Elegir una medida,Escolher uma medida,1つ選んで採寸,Scegli una misura,Kies een maat
+btn_use_standard_size,Use a standard size instead,Stattdessen Standardgröße nutzen,Utiliser une taille standard,Usar una talla estándar,Usar um tamanho padrão,代わりに標準サイズを使う,Usa invece una taglia standard,Gebruik liever een standaardmaat
 feedback_title,How can we make SewLens better?,Wie können wir SewLens verbessern?,Comment améliorer SewLens ?,¿Cómo podemos mejorar SewLens?,Como podemos melhorar o SewLens?,SewLensをもっと良くするには？,Come possiamo migliorare SewLens?,Hoe kunnen we SewLens verbeteren?
 feedback_hint,Tell us what to change,"Sag uns, was wir ändern sollen",Dites-nous quoi changer,Cuéntanos qué cambiar,Conte o que devemos mudar,変えてほしいことを教えてください,Dicci cosa cambiare,Vertel wat we moeten veranderen
 feedback_email,Email (optional),E-Mail (optional),E-mail (facultatif),Correo (opcional),E-mail (opcional),メール（任意）,Email (facoltativa),E-mail (optioneel)

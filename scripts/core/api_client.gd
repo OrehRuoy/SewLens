@@ -41,6 +41,7 @@ func pick_design(photo: PackedByteArray, mime: String) -> Dictionary:
 		return response
 	var result: Dictionary = response.result
 	result.ok = true
+	result["code"] = int(response.get("code", 0))
 	var design = result.get("design")
 	result.design = str(design) if design != null else ""
 	result.latency_ms = _latency(result, started)

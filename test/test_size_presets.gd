@@ -128,6 +128,82 @@ func test_result_screen_preserves_exact_measurement_flow_when_enabled() -> void:
 	main.queue_free()
 
 
+func test_settings_default_size_and_fit_persist_and_preselect() -> void:
+	Profile.measurements = {"chest": 960.0}
+	Profile.use_exact_measurements = false
+	var main := Fixture.make_main(self)
+	Fixture.open(main, ["settings", {}])
+	await _frames(2)
+	var size_opt := main.find_child("DefaultSizeOption", true, false) as OptionButton
+	var fit_opt := main.find_child("DefaultFitOption", true, false) as OptionButton
+	assert_not_null(size_opt)
+	assert_not_null(fit_opt)
+	assert_eq(str(size_opt.get_item_metadata(size_opt.selected)), "M")
+	assert_eq(str(fit_opt.get_item_metadata(fit_opt.selected)), "women")
+	# Select XL and Men's in Settings.
+	size_opt.select(4)
+	size_opt.item_selected.emit(4)
+	fit_opt.select(1)
+	fit_opt.item_selected.emit(1)
+	await _frames(2)
+	assert_eq(Profile.size_label, "XL")
+	assert_eq(Profile.size_fit, "men")
+	assert_false(Profile.use_exact_measurements)
+	assert_eq(Profile.measurements, {"chest": 960.0}, "Settings defaults must not clear saved measurements")
+	# Reload profile from disk and verify persistence.
+	Profile.size_fit = "women"
+	Profile.size_label = "S"
+	Profile.load_profile()
+	assert_eq(Profile.size_label, "XL")
+	assert_eq(Profile.size_fit, "men")
+	# Result screen preselects saved defaults.
+	main.session = Fixture.session()
+	main.go("result", {}, true)
+	await _frames(2)
+	assert_eq((main.find_child("Size_XL", true, false) as Button).theme_type_variation, "PrimaryButton")
+	assert_eq((main.find_child("Fit_men", true, false) as Button).theme_type_variation, "PrimaryButton")
+	# Women's-only design uses women's sizing without overwriting saved preference.
+	main.session = Fixture.session()
+	main.session.design = "sasha"
+	main.go("result", {}, true)
+	await _frames(2)
+	assert_eq(SizePresets.effective_fit("sasha", Profile.size_fit), "women")
+	assert_eq(Profile.size_fit, "men")
+	# Men's-only design uses men's sizing without overwriting saved preference.
+	assert_eq(SizePresets.effective_fit("trayvon", "women"), "men")
+	main.queue_free()
+
+
+func test_old_profile_missing_size_keys_migrates_and_preserves_data() -> void:
+	var legacy := {
+		"version": 1,
+		"measurements": {"chest": 980.0},
+		"onboarded": true,
+		"reviewVersion": "1.0.27",
+		"reviewAskedAt": 1700000000,
+	}
+	var file := FileAccess.open(PATH, FileAccess.WRITE)
+	file.store_string(JSON.stringify(legacy))
+	file.close()
+	Profile.load_profile()
+	assert_eq(Profile.size_fit, "women")
+	assert_eq(Profile.size_label, "M")
+	assert_eq(Profile.measurements, {"chest": 980.0})
+	assert_true(Profile.onboarded)
+	assert_eq(Profile.review_version, "1.0.27")
+	assert_eq(Profile.review_asked_at, 1700000000)
+	var saved = JSON.parse_string(FileAccess.get_file_as_string(PATH))
+	assert_eq(saved.sizeFit, "women")
+	assert_eq(saved.sizeLabel, "M")
+	assert_eq(saved.reviewVersion, "1.0.27")
+	# Existing valid saved values are not overwritten on reload.
+	Profile.set_size_preset("men", "2XL")
+	Profile.save()
+	Profile.load_profile()
+	assert_eq(Profile.size_fit, "men")
+	assert_eq(Profile.size_label, "2XL")
+
+
 func _frames(count: int) -> void:
 	for _index in count:
 		await get_tree().process_frame

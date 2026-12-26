@@ -1,5 +1,6 @@
 extends Screen
 const AppInfo := preload("res://scripts/core/app_info.gd")
+const FeedbackFormScript := preload("res://scripts/ui/feedback_form.gd")
 ## Language, text size, units and paper overrides, purchases, the intro,
 ## licenses, legal links and the privacy summary, in grouped sections.
 
@@ -68,6 +69,14 @@ func _render() -> void:
 		[tr("paper_a4"), "A4"],
 		[tr("paper_letter"), "Letter"],
 	], Profile.paper_override, _on_paper))
+	var size_items: Array = []
+	for label in SizePresets.SIZES:
+		size_items.append([label, label])
+	var default_size := UI.picker_row(tr("settings_default_size"), "tag", _choice("DefaultSizeOption", size_items, Profile.size_label, _on_default_size))
+	var default_fit := UI.picker_row(tr("settings_default_fit"), "tape", _choice("DefaultFitOption", [
+		[tr("size_fit_women"), "women"],
+		[tr("size_fit_men"), "men"],
+	], Profile.size_fit, _on_default_fit))
 	var exact := UI.list_row(tr("settings_exact_measurements"), "tape", "switch")
 	exact.name = "ExactMeasurementsButton"
 	exact.toggle_mode = true
@@ -92,7 +101,7 @@ func _render() -> void:
 	var saved := UI.list_row(tr("btn_my_patterns"), "page")
 	saved.name = "MyPatternsButton"
 	saved.pressed.connect(func() -> void: router.go("patterns"))
-	page.add_child(UI.group([units, paper, exact_row, measurements, saved]))
+	page.add_child(UI.group([units, paper, default_size, default_fit, exact_row, measurements, saved]))
 
 	page.add_child(_gap())
 	page.add_child(UI.section(tr("section_purchases")))
@@ -118,6 +127,9 @@ func _render() -> void:
 	rate.name = "RateButton"
 	rate.set_meta("url", AppInfo.store_review_url(_on_ios()))
 	rate.pressed.connect(_on_rate)
+	var feedback := UI.list_row(tr("btn_send_feedback"), "chat")
+	feedback.name = "FeedbackButton"
+	feedback.pressed.connect(_on_feedback)
 	var intro := UI.list_row(tr("btn_show_intro"), "replay")
 	intro.name = "IntroButton"
 	intro.pressed.connect(func() -> void: router.go("onboarding", {}, true))
@@ -130,7 +142,7 @@ func _render() -> void:
 	var terms := UI.list_row(tr("link_terms"), "doc", "")
 	terms.name = "TermsButton"
 	terms.pressed.connect(func() -> void: NativeBridge.open_url(UI.TERMS_URL))
-	page.add_child(UI.group([rate, intro, licenses, privacy, terms]))
+	page.add_child(UI.group([rate, feedback, intro, licenses, privacy, terms]))
 	var engine := UI.caption(tr("about_pattern_engine"))
 	engine.name = "PatternEngineCredit"
 	page.add_child(engine)
@@ -185,6 +197,16 @@ func _on_rate() -> void:
 	NativeBridge.open_url(AppInfo.store_review_url(_on_ios()))
 
 
+func _on_feedback() -> void:
+	if router == null or not router.is_inside_tree():
+		return
+	if router.get_node_or_null("FeedbackForm") != null:
+		return
+	var form := FeedbackFormScript.new()
+	form.name = "FeedbackForm"
+	router.add_child(form)
+
+
 func _on_ios() -> bool:
 	if ios_for_test != null:
 		return bool(ios_for_test)
@@ -227,6 +249,16 @@ func _on_units(unit: String) -> void:
 
 func _on_paper(paper: String) -> void:
 	Profile.set_paper_override(paper)
+	Profile.save()
+
+
+func _on_default_size(size_label: String) -> void:
+	Profile.set_size_preset(Profile.size_fit, size_label)
+	Profile.save()
+
+
+func _on_default_fit(fit: String) -> void:
+	Profile.set_size_preset(fit, Profile.size_label)
 	Profile.save()
 
 

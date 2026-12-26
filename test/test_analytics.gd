@@ -36,6 +36,8 @@ func after_each() -> void:
 	TranslationServer.set_locale("en")
 	load("res://scripts/screens/settings_screen.gd").ios_for_test = null
 	NativeBridge.android_for_test = null
+	NativeBridge.review_available_for_test = null
+	NativeBridge._review_pending = false
 	NativeBridge.export_counts_for_review = true
 	FeedbackForm.deliver_for_test = Callable()
 	Fixture.restore_profile()
@@ -247,53 +249,96 @@ func test_language_switch_rerenders_the_open_screen() -> void:
 
 func test_review_follows_a_successful_export_not_the_pattern_count() -> void:
 	NativeBridge.review_requests = 0
-	NativeBridge.review_offers = 0
 	NativeBridge.review_blocked = false
+	NativeBridge.review_available_for_test = true
+	NativeBridge._review_pending = false
+	NativeBridge.opened_urls.clear()
 	Profile.review_version = ""
 	Profile.review_asked_at = 0
 	Profile.successful_patterns = 0
+	NativeBridge.events.clear()
 	NativeBridge.note_pattern_export("share", "opened")
 	NativeBridge.note_pattern_export("print", "started")
-	assert_eq(NativeBridge.review_offers, 0, "opening a chooser or print dialog does not ask")
-	assert_eq(NativeBridge.review_requests, 0, "the card is what asks, not the store sheet")
+	await _frames(2)
+	assert_eq(NativeBridge.review_requests, 0, "opening a chooser or print dialog does not ask")
+	assert_eq(_event_count("review_prompt_requested"), 0)
 	NativeBridge.note_pattern_export("print", "ok")
-	assert_eq(NativeBridge.review_offers, 1, "the free pattern's first print asks")
+	await _frames(2)
+	assert_eq(NativeBridge.review_requests, 1, "the free pattern's first print requests native review directly")
 	assert_eq(Profile.successful_patterns, 0, "the ask does not depend on the pattern count")
+	_assert_event("review_prompt_requested", {"source": "print", "platform": NativeBridge.analytics_platform()})
+	assert_eq(_event_count("review_prompt_requested"), 1)
+	assert_eq(NativeBridge.opened_urls.size(), 0, "automatic prompt never opens external store")
 	NativeBridge.note_pattern_export("share", "ok")
-	assert_eq(NativeBridge.review_offers, 1, "once per app version")
+	await _frames(2)
+	assert_eq(NativeBridge.review_requests, 1, "once per app version")
+	assert_eq(_event_count("review_prompt_requested"), 1)
 	NativeBridge.review_blocked = false
 	Profile.review_version = "1.0.19"
 	Profile.review_asked_at = int(Time.get_unix_time_from_system()) - 10 * 86400
 	NativeBridge.note_pattern_export("print", "ok")
-	assert_eq(NativeBridge.review_offers, 1, "30 days have not passed")
+	await _frames(2)
+	assert_eq(NativeBridge.review_requests, 1, "30 days have not passed")
 	Profile.review_asked_at = int(Time.get_unix_time_from_system()) - 40 * 86400
+	NativeBridge.events.clear()
 	NativeBridge.note_pattern_export("save", "ok")
-	assert_eq(NativeBridge.review_offers, 2, "a later version can ask after 30 days")
+	await _frames(2)
+	assert_eq(NativeBridge.review_requests, 2, "a later version can ask after 30 days")
+	_assert_event("review_prompt_requested", {"source": "save", "platform": NativeBridge.analytics_platform()})
+	assert_eq(_event_count("review_prompt_requested"), 1)
 	NativeBridge.review_blocked = false
 	Profile.review_version = ""
 	Profile.review_asked_at = 0
 	NativeBridge.note_pattern_export("share", "cancelled")
 	NativeBridge.note_pattern_export("print", "cancelled")
 	NativeBridge.note_pattern_export("save", "cancelled")
-	assert_eq(NativeBridge.review_offers, 2, "a cancel does not ask")
+	await _frames(2)
+	assert_eq(NativeBridge.review_requests, 2, "a cancel does not ask")
 	NativeBridge.note_pattern_export("share", "error")
-	assert_eq(NativeBridge.review_offers, 2)
+	await _frames(2)
+	assert_eq(NativeBridge.review_requests, 2)
 	assert_true(NativeBridge.review_blocked)
 	NativeBridge.note_pattern_export("print", "ok")
-	assert_eq(NativeBridge.review_offers, 2, "an error blocks the rest of the session")
+	await _frames(2)
+	assert_eq(NativeBridge.review_requests, 2, "an error blocks the rest of the session")
 	NativeBridge.review_blocked = false
 	Profile.review_version = ""
 	Profile.review_asked_at = 0
 	Billing._logged_billing_stages = {}
 	Billing._log_billing_error({"stage": "query", "status": "error", "message": "down"})
 	NativeBridge.note_pattern_export("print", "ok")
-	assert_eq(NativeBridge.review_offers, 2, "a billing error blocks the session")
+	await _frames(2)
+	assert_eq(NativeBridge.review_requests, 2, "a billing error blocks the session")
 	NativeBridge.review_blocked = false
 	Billing._log_billing_error({"status": "cancelled", "stage": "purchase"})
 	assert_false(NativeBridge.review_blocked, "dismissing the store sheet is not a failure")
 	NativeBridge.block_review()
 	NativeBridge.note_pattern_export("save", "ok")
-	assert_eq(NativeBridge.review_offers, 2, "a purchase or restore blocks the session")
+	await _frames(2)
+	assert_eq(NativeBridge.review_requests, 2, "a purchase or restore blocks the session")
+	# Unavailable native review skips request and analytics, with no external store fallback.
+	NativeBridge.review_blocked = false
+	NativeBridge.review_available_for_test = false
+	Profile.review_version = ""
+	Profile.review_asked_at = 0
+	NativeBridge.events.clear()
+	NativeBridge.opened_urls.clear()
+	NativeBridge.note_pattern_export("save", "ok")
+	await _frames(2)
+	assert_eq(NativeBridge.review_requests, 2)
+	assert_eq(_event_count("review_prompt_requested"), 0)
+	assert_eq(NativeBridge.opened_urls.size(), 0)
+	assert_eq(Profile.review_version, "")
+	# iOS review failure/timeout fails silently without opening the external store.
+	NativeBridge._ios_action = "review"
+	NativeBridge._pending_action = "review"
+	NativeBridge._fail_ios_request()
+	assert_eq(NativeBridge.opened_urls.size(), 0)
+	# No Enjoying SewLens? card ever appears after drafting or export.
+	NativeBridge.review_available_for_test = true
+	NativeBridge.review_blocked = false
+	Profile.review_version = ""
+	Profile.review_asked_at = 0
 	var main := Fixture.make_main(self)
 	main.session = Fixture.session()
 	main.session.erase("draft")
@@ -309,63 +354,49 @@ func test_review_follows_a_successful_export_not_the_pattern_count() -> void:
 	assert_null(main.find_child("ReviewCard", true, false))
 	assert_eq(Profile.successful_patterns, 2)
 	assert_does_not_have(Fixture.visible_texts(main), "Enjoying SewLens?")
-	Profile.review_version = ""
-	Profile.review_asked_at = 0
-	NativeBridge.review_blocked = false
 	NativeBridge.events.clear()
 	NativeBridge.opened_urls.clear()
-	NativeBridge.note_pattern_export("print", "ok")
+	NativeBridge.note_pattern_export("share", "ok")
 	await _frames(3)
-	var card := main.find_child("ReviewCard", true, false)
-	assert_not_null(card)
-	assert_has(Fixture.visible_texts(main), "Enjoying SewLens?")
-	assert_has(Fixture.visible_texts(main), "Yes")
-	assert_has(Fixture.visible_texts(main), "No")
-	(card.find_child("ReviewSnooze", true, false) as Button).pressed.emit()
-	await _frames(2)
 	assert_null(main.find_child("ReviewCard", true, false))
-	assert_eq(NativeBridge.review_requests, 0, "snooze does not open the store sheet")
-	NativeBridge.note_pattern_export("print", "ok")
-	assert_null(main.find_child("ReviewCard", true, false), "snooze uses up this version")
-	Profile.review_version = ""
-	Profile.review_asked_at = 0
-	NativeBridge.review_blocked = false
-	NativeBridge.note_pattern_export("save", "ok")
-	await _frames(2)
-	card = main.find_child("ReviewCard", true, false)
-	(card.find_child("ReviewYes", true, false) as Button).pressed.emit()
-	await _frames(2)
-	_assert_event("enjoy_yes")
-	_assert_anonymous("enjoy_yes")
-	assert_eq(NativeBridge.review_requests, 1, "Yes asks the native sheet")
-	assert_eq(NativeBridge.opened_urls.back(), AppInfo.ANDROID_REVIEW_URL, "without a native sheet, Yes opens the store")
-	assert_null(main.find_child("ReviewCard", true, false))
+	assert_does_not_have(Fixture.visible_texts(main), "Enjoying SewLens?")
+	assert_eq(NativeBridge.review_requests, 3)
+	_assert_event("review_prompt_requested", {"source": "share", "platform": NativeBridge.analytics_platform()})
+	assert_eq(_event_count("review_prompt_requested"), 1)
+	assert_eq(NativeBridge.opened_urls.size(), 0)
 	main.queue_free()
 
 
 func test_android_share_and_print_never_ask() -> void:
 	NativeBridge.android_for_test = true
+	NativeBridge.review_available_for_test = true
+	NativeBridge._review_pending = false
 	NativeBridge.review_requests = 0
-	NativeBridge.review_offers = 0
 	NativeBridge.review_blocked = false
+	NativeBridge.events.clear()
 	Profile.review_version = ""
 	Profile.review_asked_at = 0
 	NativeBridge.note_pattern_export("share", "opened")
 	NativeBridge.note_pattern_export("share", "ok")
 	NativeBridge.note_pattern_export("print", "started")
 	NativeBridge.note_pattern_export("print", "ok")
-	assert_eq(NativeBridge.review_offers, 0, "android share and print cannot be confirmed")
-	assert_eq(NativeBridge.review_requests, 0)
+	await _frames(2)
+	assert_eq(NativeBridge.review_requests, 0, "android share and print cannot be confirmed")
+	assert_eq(_event_count("review_prompt_requested"), 0)
 	assert_eq(Profile.review_version, "")
 	NativeBridge.note_pattern_export("save", "ok")
-	assert_eq(NativeBridge.review_offers, 1, "a confirmed save still asks")
+	await _frames(2)
+	assert_eq(NativeBridge.review_requests, 1, "a confirmed save still asks")
+	_assert_event("review_prompt_requested", {"source": "save", "platform": NativeBridge.analytics_platform()})
 	NativeBridge.android_for_test = null
 
 
 func test_a_fit_redraft_does_not_count_toward_review() -> void:
 	NativeBridge.review_requests = 0
-	NativeBridge.review_offers = 0
+	NativeBridge.review_available_for_test = true
+	NativeBridge._review_pending = false
 	NativeBridge.review_blocked = false
+	NativeBridge.events.clear()
 	Profile.review_version = ""
 	Profile.review_asked_at = 0
 	Profile.successful_patterns = 0
@@ -383,13 +414,16 @@ func test_a_fit_redraft_does_not_count_toward_review() -> void:
 	NativeBridge.note_pattern_export("print", "ok")
 	NativeBridge.note_pattern_export("share", "ok")
 	NativeBridge.note_pattern_export("save", "ok")
-	assert_eq(NativeBridge.review_offers, 0, "a fit redraft does not ask")
-	assert_eq(NativeBridge.review_requests, 0)
+	await _frames(2)
+	assert_eq(NativeBridge.review_requests, 0, "a fit redraft does not ask")
+	assert_eq(_event_count("review_prompt_requested"), 0)
 	assert_eq(Profile.review_version, "")
 	assert_eq(Profile.review_asked_at, 0)
 	NativeBridge.export_counts_for_review = true
 	NativeBridge.note_pattern_export("print", "ok")
-	assert_eq(NativeBridge.review_offers, 1, "the redraft did not use up the ask")
+	await _frames(2)
+	assert_eq(NativeBridge.review_requests, 1, "the redraft did not use up the ask")
+	_assert_event("review_prompt_requested", {"source": "print", "platform": NativeBridge.analytics_platform()})
 	main.queue_free()
 
 
@@ -528,7 +562,12 @@ func test_pdf_actions_log_only_the_platform() -> void:
 
 func test_buy_tapped_and_cancel_carry_product_id() -> void:
 	var store := _Store.new()
-	store.load_result = {"ok": true, "prices": {"orehruoy.sewlens.credit": "$2.99", "orehruoy.sewlens.unlimited": "$24.99"}}
+	store.load_result = {"ok": true, "prices": {
+		Billing.CREDIT: "$2.99",
+		Billing.PACK3: "$6.99",
+		Billing.PACK5: "$9.99",
+		Billing.UNLIMITED: "$24.99",
+	}}
 	store.purchase_result = {"ok": false, "error": "cancelled", "status": "cancelled"}
 	Billing.store = store
 	Billing.prices = {}
@@ -536,20 +575,31 @@ func test_buy_tapped_and_cancel_carry_product_id() -> void:
 	var main := Fixture.make_main(self)
 	Fixture.open(main, ["paywall", {}])
 	await _frames(3)
-	var buy := main.find_child("BuyCredit", true, false) as Button
-	assert_false(buy.disabled)
-	buy.pressed.emit()
-	await _frames(3)
-	_assert_event("buy_tapped", {"product_id": "orehruoy.sewlens.credit"})
-	_assert_event("purchase_canceled", {"product_id": "orehruoy.sewlens.credit"})
-	assert_eq(_event_count("purchase_failed"), 0)
-	for event in NativeBridge.events:
-		if str(event.get("name", "")) != "buy_tapped" and str(event.get("name", "")) != "purchase_canceled":
-			continue
-		var params: Dictionary = event.get("params", {})
-		assert_false(params.has("receipt"))
-		assert_false(params.has("transactionId"))
-		assert_false(params.has("price"))
+	var cases := [
+		["BuyCredit", Billing.CREDIT],
+		["BuyPack3", Billing.PACK3],
+		["BuyPack5", Billing.PACK5],
+		["BuyUnlimited", Billing.UNLIMITED],
+	]
+	for entry in cases:
+		NativeBridge.events.clear()
+		var buy := main.find_child(entry[0], true, false) as Button
+		assert_not_null(buy, entry[0])
+		assert_false(buy.disabled, entry[0])
+		buy.pressed.emit()
+		await _frames(3)
+		_assert_event("buy_tapped", {"product_id": entry[1]})
+		assert_eq(_event_count("buy_tapped"), 1, entry[0])
+		_assert_event("purchase_canceled", {"product_id": entry[1]})
+		assert_lt(_event_at("buy_tapped"), _event_at("purchase_canceled"), entry[0])
+		assert_eq(_event_count("purchase_failed"), 0)
+		for event in NativeBridge.events:
+			if str(event.get("name", "")) != "buy_tapped" and str(event.get("name", "")) != "purchase_canceled":
+				continue
+			var params: Dictionary = event.get("params", {})
+			assert_false(params.has("receipt"))
+			assert_false(params.has("transactionId"))
+			assert_false(params.has("price"))
 	main.queue_free()
 	Billing.prices = {}
 	Billing.price_state = "idle"
@@ -640,13 +690,13 @@ func test_feedback_sends_the_note_and_nothing_personal() -> void:
 	NativeBridge.review_blocked = false
 	NativeBridge.events.clear()
 	var main := Fixture.make_main(self)
-	NativeBridge.note_pattern_export("print", "ok")
+	Fixture.open(main, ["settings", {}])
 	await _frames(2)
-	var card := main.find_child("ReviewCard", true, false)
-	(card.find_child("ReviewNo", true, false) as Button).pressed.emit()
+	var feedback_btn := main.find_child("FeedbackButton", true, false) as Button
+	assert_not_null(feedback_btn)
+	assert_eq(feedback_btn.text, "Send feedback")
+	feedback_btn.pressed.emit()
 	await _frames(2)
-	_assert_event("enjoy_no")
-	_assert_anonymous("enjoy_no")
 	var form := main.find_child("FeedbackForm", true, false)
 	assert_not_null(form)
 	assert_null(main.find_child("ReviewCard", true, false))
@@ -680,26 +730,23 @@ func test_feedback_sends_the_note_and_nothing_personal() -> void:
 	main.queue_free()
 
 
-func test_review_card_fits_long_languages() -> void:
+func test_feedback_form_from_settings_fits_long_languages() -> void:
 	for locale in ["de", "fr"]:
 		for expanded in [false, true]:
 			Fixture.use_locale(locale)
 			Fixture.set_expanded(expanded)
 			Profile.large_text = expanded
-			Profile.review_version = ""
-			Profile.review_asked_at = 0
-			NativeBridge.review_blocked = false
 			var main := Fixture.make_main(self)
 			main.simulate_insets(Vector4(59, 0, 34, 0))
-			NativeBridge.note_pattern_export("print", "ok")
-			await _frames(4)
-			var card := main.find_child("ReviewCard", true, false)
-			assert_not_null(card, locale)
+			Fixture.open(main, ["settings", {}])
+			await _frames(3)
 			var where := "%s %s" % [locale, "130%" if expanded else "plain"]
-			assert_eq(Overflow.find(card, Fixture.screen_rect()), [], where)
-			(card.find_child("ReviewNo", true, false) as Button).pressed.emit()
+			var feedback_btn := main.find_child("FeedbackButton", true, false) as Button
+			assert_not_null(feedback_btn, where)
+			feedback_btn.pressed.emit()
 			await _frames(4)
 			var form := main.find_child("FeedbackForm", true, false)
+			assert_not_null(form, where)
 			assert_eq(Overflow.find(form, Fixture.screen_rect()), [], "%s form" % where)
 			main.queue_free()
 			await get_tree().process_frame
@@ -889,12 +936,13 @@ func test_photo_design_result_and_design_shown() -> void:
 	NativeBridge.events.clear()
 	main.go("analyze", {"autostart": true}, true)
 	await _frames(4)
-	_assert_event("photo_design_result", {"result": "success", "design": "aaron"})
+	_assert_event("photo_design_result", {"result": "success", "stage": "complete", "code": "200", "design": "aaron"})
 	_assert_event("design_shown", {"design": "aaron", "source": "photo"})
 	for event in NativeBridge.events:
 		if str(event.get("name", "")) != "photo_design_result":
 			continue
 		var params: Dictionary = event.params
+		assert_typeof(params.code, TYPE_STRING)
 		assert_typeof(params.duration_ms, TYPE_INT)
 		assert_gte(int(params.duration_ms), 0)
 		assert_false(params.has("error"))
@@ -915,10 +963,11 @@ func test_photo_design_result_and_design_shown() -> void:
 	NativeBridge.events.clear()
 	main.go("analyze", {"autostart": true}, true)
 	await _frames(4)
-	_assert_event("photo_design_result", {"result": "no_design"})
+	_assert_event("photo_design_result", {"result": "no_design", "stage": "design_selection", "code": "200"})
 	for event in NativeBridge.events:
 		if str(event.get("name", "")) != "photo_design_result":
 			continue
+		assert_typeof(event.params.code, TYPE_STRING)
 		assert_false(event.params.has("design"))
 		assert_false(event.params.has("error"))
 		assert_gte(int(event.params.duration_ms), 0)
@@ -930,12 +979,40 @@ func test_photo_design_result_and_design_shown() -> void:
 	NativeBridge.events.clear()
 	main.go("analyze", {"autostart": true}, true)
 	await _frames(4)
-	_assert_event("photo_design_result", {"result": "error", "error": "unavailable"})
+	_assert_event("photo_design_result", {"result": "error", "stage": "pick_design", "code": "503", "error": "unavailable", "reason": "unavailable"})
 	for event in NativeBridge.events:
 		if str(event.get("name", "")) != "photo_design_result":
 			continue
+		assert_typeof(event.params.code, TYPE_STRING)
 		assert_false(event.params.has("design"))
 		assert_gte(int(event.params.duration_ms), 0)
+	main.queue_free()
+	# Network failure (no response received): code is "0".
+	main = Fixture.make_main(self)
+	main.session = Fixture.session()
+	main.api.pick_retry_delay = 0.0
+	NativeBridge.events.clear()
+	main.go("analyze", {"autostart": true}, true)
+	await _frames(5)
+	_assert_event("photo_design_result", {"result": "error", "stage": "pick_design", "code": "0", "error": "network", "reason": "network"})
+	main.queue_free()
+	# Local photo read failure logs stage "photo_read" and code "0" with duration 0.
+	main = Fixture.make_main(self)
+	main.session = Fixture.session()
+	main.session.photo_path = "user://missing-photo-analytics.jpg"
+	NativeBridge.events.clear()
+	main.go("analyze", {"autostart": true}, true)
+	await _frames(2)
+	_assert_event("photo_design_result", {"result": "error", "stage": "photo_read", "code": "0", "error": "photo_read", "reason": "photo_read", "duration_ms": 0})
+	main.queue_free()
+	# Missing consent logs nothing.
+	Profile.photo_consent = false
+	main = Fixture.make_main(self)
+	main.session = Fixture.session()
+	NativeBridge.events.clear()
+	main.go("analyze", {"autostart": true}, true)
+	await _frames(2)
+	_assert_no_event("photo_design_result")
 	main.queue_free()
 	main = Fixture.make_main(self)
 	main.session = {}
@@ -1064,23 +1141,30 @@ func test_measure_abandon_reasons() -> void:
 	main.go("measure", {"keys": ["chest", "waist"], "then": "back"})
 	main.back()
 	await _frames(2)
-	_assert_event("measure_abandoned", {"field": "chest", "index": 1, "total": 2, "reason": "back"})
+	_assert_event("measure_abandoned", {"design": "aaron", "field": "chest", "index": 1, "total": 2, "reason": "back"})
 	assert_eq(_event_count("measure_abandoned"), 1)
 	NativeBridge.events.clear()
 	main.go("measure", {"keys": ["waist"], "then": "back"})
 	main.go("home", {}, true)
 	await _frames(2)
-	_assert_event("measure_abandoned", {"field": "waist", "index": 1, "total": 1, "reason": "left"})
+	_assert_event("measure_abandoned", {"design": "aaron", "field": "waist", "index": 1, "total": 1, "reason": "left"})
 	assert_eq(_event_count("measure_abandoned"), 1)
+	main.session = Fixture.session()
 	var screen = main.go("measure", {"keys": ["hips"], "then": "back"})
 	NativeBridge.events.clear()
 	screen.notification(Node.NOTIFICATION_APPLICATION_PAUSED)
-	_assert_event("measure_abandoned", {"field": "hips", "index": 1, "total": 1, "reason": "background"})
+	_assert_event("measure_paused", {"design": "aaron", "field": "hips", "index": 1, "total": 1})
+	assert_eq(_event_count("measure_paused"), 1)
+	assert_eq(_event_count("measure_abandoned"), 0, "pausing does not abandon")
 	screen.notification(Node.NOTIFICATION_APPLICATION_FOCUS_OUT)
-	assert_eq(_event_count("measure_abandoned"), 1, "pausing and losing focus log once")
+	assert_eq(_event_count("measure_paused"), 1, "pause and focus-out in one interruption log once")
+	screen.notification(Node.NOTIFICATION_APPLICATION_RESUMED)
+	screen.notification(Node.NOTIFICATION_APPLICATION_PAUSED)
+	assert_eq(_event_count("measure_paused"), 2, "a new interruption logs measure_paused again")
 	main.go("home", {}, true)
 	await _frames(2)
-	assert_eq(_event_count("measure_abandoned"), 1, "leaving after a background log does not log again")
+	_assert_event("measure_abandoned", {"design": "aaron", "field": "hips", "index": 1, "total": 1, "reason": "left"})
+	assert_eq(_event_count("measure_abandoned"), 1, "leaving after a pause still logs abandonment")
 	Profile.measurements = {"chest": 1000.0, "hips": 950.0, "hpsToWaistBack": 440.0}
 	main.session = Fixture.session()
 	main.go("result", {}, true)
@@ -1091,7 +1175,7 @@ func test_measure_abandon_reasons() -> void:
 	NativeBridge.events.clear()
 	main.back()
 	await _frames(2)
-	_assert_event("measure_abandoned", {"field": "", "index": 4, "total": 4, "reason": "back"})
+	_assert_event("measure_abandoned", {"design": "aaron", "field": "", "index": 4, "total": 4, "reason": "back"})
 	main.queue_free()
 
 

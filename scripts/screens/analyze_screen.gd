@@ -57,6 +57,14 @@ func _start() -> void:
 	var path := str(session().get("photo_path", ""))
 	var bytes := FileAccess.get_file_as_bytes(path)
 	if bytes.is_empty():
+		NativeBridge.log_event("photo_design_result", {
+			"result": "error",
+			"stage": "photo_read",
+			"code": "0",
+			"error": "photo_read",
+			"reason": "photo_read",
+			"duration_ms": 0,
+		})
 		show_error(_error, "photo_failed")
 		return
 	_set_busy(true)
@@ -67,10 +75,11 @@ func _start() -> void:
 		var kind := str(result.get("error", ""))
 		NativeBridge.log_event("photo_design_result", {
 			"result": "error",
+			"stage": "pick_design",
+			"code": str(int(result.get("code", 0))),
 			"duration_ms": duration,
 			"error": kind,
 			"reason": kind,
-			"code": int(result.get("code", 0)),
 		})
 		if not is_inside_tree():
 			return
@@ -81,15 +90,20 @@ func _start() -> void:
 			router.go("paywall", {"source": "photo_limit"})
 		return
 	var design := str(result.get("design", ""))
+	var code := str(int(result.get("code", 0)))
 	if design != "" and DesignCatalog.has_design(design):
 		NativeBridge.log_event("photo_design_result", {
 			"result": "success",
+			"stage": "complete",
+			"code": code,
 			"duration_ms": duration,
 			"design": design,
 		})
 	else:
 		NativeBridge.log_event("photo_design_result", {
 			"result": "no_design",
+			"stage": "design_selection",
+			"code": code,
 			"duration_ms": duration,
 		})
 	if not is_inside_tree():
